@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react'
+import { STORAGE_KEYS } from '../constants/storage'
+import { API } from '../constants/routes'
 
 export default function useInit() {
   const [clientId, setClientId] = useState('')
@@ -7,16 +9,14 @@ export default function useInit() {
   const [systemInfoLoaded, setSystemInfoLoaded] = useState(false)
 
   useEffect(() => {
-    // Client ID initialization
-    let storedId = localStorage.getItem('multik_client_id')
+    let storedId = localStorage.getItem(STORAGE_KEYS.CLIENT_ID)
     if (!storedId) {
-      storedId = `client-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
-      localStorage.setItem('multik_client_id', storedId)
+      storedId = `client-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`
+      localStorage.setItem(STORAGE_KEYS.CLIENT_ID, storedId)
     }
     setClientId(storedId)
 
-    // Theme initialization
-    const savedTheme = localStorage.getItem('theme')
+    const savedTheme = localStorage.getItem(STORAGE_KEYS.THEME)
     const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches
     const shouldBeDark = savedTheme === 'dark' || (!savedTheme && systemDark)
 
@@ -28,22 +28,18 @@ export default function useInit() {
       document.body.classList.remove('dark-mode')
     }
 
-    // Check system info
-    fetch('/system-info')
+    fetch(API.SYSTEM_INFO)
       .then(res => res.json())
-      .then(data => {
-        setIsRPi(data.isRPi)
-      })
+      .then((data: { isRPi: boolean }) => setIsRPi(data.isRPi))
       .catch(err => console.error('Failed to fetch system info:', err))
       .finally(() => setSystemInfoLoaded(true))
-
   }, [])
 
   const toggleTheme = () => {
     const newDark = !isDarkTheme
     setIsDarkTheme(newDark)
     document.body.classList.toggle('dark-mode', newDark)
-    localStorage.setItem('theme', newDark ? 'dark' : 'light')
+    localStorage.setItem(STORAGE_KEYS.THEME, newDark ? 'dark' : 'light')
   }
 
   return { clientId, isDarkTheme, toggleTheme, isRPi, systemInfoLoaded }

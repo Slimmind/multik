@@ -1,8 +1,10 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { Job } from '../types'
+import { API } from '../constants/routes'
 
 export const useJobs = (clientId: string | null) => {
   const [jobs, setJobs] = useState<Job[]>([])
+  const fetchingText = useRef<Set<string>>(new Set())
 
   const updateJob = useCallback((id: string, updates: Partial<Job>) => {
     setJobs(prev => prev.map(job => job.id === id ? { ...job, ...updates } : job))
@@ -20,13 +22,12 @@ export const useJobs = (clientId: string | null) => {
     })
   }, [])
 
-  // -- Data Fetching --
   useEffect(() => {
     if (!clientId) return;
 
     const fetchJobs = async () => {
       try {
-        const res = await fetch(`/jobs/${clientId}`)
+        const res = await fetch(API.JOBS(clientId))
         if (res.ok) {
           const data = await res.json()
           setJobs(data)
@@ -38,16 +39,24 @@ export const useJobs = (clientId: string | null) => {
     fetchJobs()
   }, [clientId])
 
-  // Handle automatic transcription text fetching
   useEffect(() => {
-    jobs.forEach(job => {
-      if ((job.mode === 'transcription' || job.mode === 'complex') && job.status === 'completed' && job.url && !job.transcriptionText && !job.fetchedText) {
-        updateJob(job.id, { fetchedText: true })
-        fetch(job.url)
-          .then(r => r.text())
-          .then(text => updateJob(job.id, { transcriptionText: text }))
-          .catch(e => console.error(e))
-      }
+    const pending = jobs.filter(
+      job =>
+        (job.mode === 'transcription' || job.mode === 'complex') &&
+        job.status === 'completed' &&
+        job.url &&
+        !job.transcriptionText &&
+        !job.fetchedText &&
+        !fetchingText.current.has(job.id)
+    )
+    pending.forEach(job => {
+      fetchingText.current.add(job.id)
+      updateJob(job.id, { fetchedText: true })
+      fetch(job.url!)
+        .then(r => r.text())
+        .then(text => updateJob(job.id, { transcriptionText: text }))
+        .catch(e => console.error(e))
+        .finally(() => fetchingText.current.delete(job.id))
     })
   }, [jobs, updateJob])
 

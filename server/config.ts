@@ -20,6 +20,7 @@ interface Config {
 	gemini: {
 		apiKey: string;
 		model: string;
+		baseUrl: string;
 	};
 }
 
@@ -65,6 +66,7 @@ const config: Config = {
 	gemini: {
 		apiKey: process.env.GEMINI_API_KEY || '',
 		model: process.env.GEMINI_MODEL || 'gemini-2.0-flash',
+		baseUrl: 'https://generativelanguage.googleapis.com/v1beta/models',
 	},
 };
 

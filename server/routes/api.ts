@@ -19,7 +19,7 @@ const storage = multer.diskStorage({
 
 const allowedTypes = [...config.upload.allowedVideoTypes, ...config.upload.allowedAudioTypes];
 
-const fileFilter = (req: any, file: Express.Multer.File, cb: multer.FileFilterCallback) => {
+const fileFilter = (_req: express.Request, file: Express.Multer.File, cb: multer.FileFilterCallback) => {
   if (allowedTypes.includes(file.mimetype)) {
     cb(null, true);
   } else {

@@ -13,7 +13,7 @@ from pathlib import Path
 import multiprocessing
 
 # --- НАСТРОЙКИ ПУТЕЙ ---
-WHISPER_CPP_DIR = Path("/home/slim/whisper.cpp").resolve()
+WHISPER_CPP_DIR = Path(os.environ.get("WHISPER_CPP_DIR", "/home/slim/whisper.cpp")).resolve()
 MODELS_DIR = WHISPER_CPP_DIR / "models"
 MAIN_BINARY = None  # Будет найдено автоматически
 
@@ -254,7 +254,7 @@ def transcribe_file(input_path: Path, output_path: Path, model_name: str, langua
         print(f"   ⚠ Не удалось получить длительность, пробуем обработать как есть...")
 
     # 3. Решаем, нужно ли разбиение (порог 15 минут = 900с)
-    CHUNK_DURATION = 300  # 5 минут для теста
+    CHUNK_DURATION = 900  # 15 минут
     needs_splitting = duration > CHUNK_DURATION
     
     if needs_splitting:

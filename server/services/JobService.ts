@@ -1,17 +1,17 @@
 import fs from 'fs';
 import path from 'path';
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import config from '../config.ts';
-import type { Job, JobStatus, JobMode, EncodingMode } from '../../src/types.ts';
+import type { Job, JobMode, EncodingMode } from '../../src/types.ts';
 
 const JOBS_FILE = path.resolve('jobs.json');
 const OUTPUT_DIR = path.resolve(config.dirs.output);
 
-interface ExtendedJob extends Job {
+export interface ExtendedJob extends Job {
 	clientId: string;
 	inputPath: string;
 	originalSize: number;
-	process: any;
+	process: ReturnType<typeof Bun.spawn> | null;
 }
 
 class JobService {
@@ -19,69 +19,56 @@ class JobService {
 
 	constructor() {
 		this.jobs = new Map();
-
 		this.loadJobs();
 		this.scanOutputDirectory();
-
-		// Save jobs periodically to avoid performance hit on every update
 		setInterval(() => this.saveJobs(), 60000);
 	}
 
-	loadJobs() {
+	private loadJobs(): void {
 		try {
-			if (fs.existsSync(JOBS_FILE)) {
-				const data = fs.readFileSync(JOBS_FILE, 'utf8');
-				const jobsArray: ExtendedJob[] = JSON.parse(data);
-				let validJobsCount = 0;
-				let prunedCount = 0;
+			if (!fs.existsSync(JOBS_FILE)) return;
+			const data = fs.readFileSync(JOBS_FILE, 'utf8');
+			const jobsArray: ExtendedJob[] = JSON.parse(data);
+			let validCount = 0;
+			let prunedCount = 0;
 
-				jobsArray.forEach((job) => {
-					let isValid = true;
-
-					if (job.status === 'completed' || job.clientId === 'recovered') {
-						if (job.inputPath && !fs.existsSync(job.inputPath)) {
-							isValid = false;
-						}
-					} else if (job.status === 'queued') {
-						if (job.inputPath && !fs.existsSync(job.inputPath)) {
-							isValid = false;
-						}
-					}
-
-					if (isValid) {
-						this.jobs.set(job.id, job);
-						validJobsCount++;
-					} else {
-						prunedCount++;
-					}
-				});
-
-				console.log(`Loaded ${validJobsCount} jobs from storage.`);
-				if (prunedCount > 0) {
-					console.log(`Pruned ${prunedCount} invalid jobs (files missing).`);
-					this.saveJobs();
+			for (const job of jobsArray) {
+				let isValid = true;
+				if (
+					(job.status === 'completed' || job.clientId === 'recovered' || job.status === 'queued') &&
+					job.inputPath &&
+					!fs.existsSync(job.inputPath)
+				) {
+					isValid = false;
 				}
+				if (isValid) {
+					this.jobs.set(job.id, job);
+					validCount++;
+				} else {
+					prunedCount++;
+				}
+			}
+
+			console.log(`Loaded ${validCount} jobs from storage.`);
+			if (prunedCount > 0) {
+				console.log(`Pruned ${prunedCount} invalid jobs (files missing).`);
+				this.saveJobs();
 			}
 		} catch (e) {
 			console.error('Failed to load jobs:', e);
 		}
 	}
 
-	saveJobs() {
-		try {
-			const jobsArray = Array.from(this.jobs.values()).map((job) => {
-				const { process, ...jobData } = job;
-				return jobData;
-			});
-			fs.writeFileSync(JOBS_FILE, JSON.stringify(jobsArray, null, 2), 'utf8');
-		} catch (e) {
-			console.error('Failed to save jobs:', e);
-		}
+	saveJobs(): void {
+		const jobsArray = Array.from(this.jobs.values()).map(({ process, ...jobData }) => jobData);
+		writeFile(JOBS_FILE, JSON.stringify(jobsArray, null, 2), 'utf8').catch((e) =>
+			console.error('Failed to save jobs:', e),
+		);
 	}
 
-	async scanOutputDirectory() {
+	private async scanOutputDirectory(): Promise<void> {
 		try {
-			if (!fs.existsSync(OUTPUT_DIR)) return;
+			if (!(await Bun.file(OUTPUT_DIR).exists()) && !fs.existsSync(OUTPUT_DIR)) return;
 
 			const files = await readdir(OUTPUT_DIR);
 			let recoveredCount = 0;
@@ -98,39 +85,37 @@ class JobService {
 				if (!isVideo && !isAudio && !isText) continue;
 
 				const relativeUrl = `/output/${file}`;
-				const exists = Array.from(this.jobs.values()).some(
+				const alreadyTracked = Array.from(this.jobs.values()).some(
 					(job) => job.url === relativeUrl || job.thumbnail === relativeUrl,
 				);
+				if (alreadyTracked) continue;
 
-				if (!exists) {
-					const id = `rec_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
-					const stats = fs.statSync(filePath);
+				const stats = fs.statSync(filePath);
+				const id = `rec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-					const job: ExtendedJob = {
-						id,
-						clientId: 'recovered',
-						filename: file,
-						inputPath: filePath,
-						originalSize: stats.size,
-						status: 'completed',
-						progress: 100,
-						process: null,
-						thumbnail: null,
-						url: relativeUrl,
-						error: null,
-						compressionRatio: 0,
-						mode: isAudio ? 'audio' : isText ? 'transcription' : 'video',
-						encodingMode: 'software',
-						startTime: stats.birthtimeMs,
-						endTime: stats.mtimeMs,
-						conversionDuration: 0,
-						transcriptionText: '',
-						fetchedText: false,
-					};
+				const job: ExtendedJob = {
+					id,
+					clientId: 'recovered',
+					filename: file,
+					inputPath: filePath,
+					originalSize: stats.size,
+					status: 'completed',
+					progress: 100,
+					process: null,
+					thumbnail: null,
+					url: relativeUrl,
+					error: null,
+					compressionRatio: 0,
+					mode: isAudio ? 'audio' : isText ? 'transcription' : 'video',
+					encodingMode: 'software',
+					startTime: stats.birthtimeMs,
+					endTime: stats.mtimeMs,
+					transcriptionText: '',
+					fetchedText: false,
+				};
 
-					this.jobs.set(id, job);
-					recoveredCount++;
-				}
+				this.jobs.set(id, job);
+				recoveredCount++;
 			}
 
 			if (recoveredCount > 0) {
@@ -142,10 +127,17 @@ class JobService {
 		}
 	}
 
+	updateJob(id: string, updates: Partial<ExtendedJob>): void {
+		const job = this.jobs.get(id);
+		if (!job) return;
+		Object.assign(job, updates);
+		this.saveJobs();
+	}
+
 	createJob(
 		id: string,
 		clientId: string,
-		file: any,
+		file: Express.Multer.File,
 		mode: JobMode = 'video',
 		encodingMode: EncodingMode = 'hardware',
 	): ExtendedJob {
@@ -166,7 +158,6 @@ class JobService {
 			encodingMode,
 			startTime: undefined,
 			endTime: undefined,
-			conversionDuration: 0,
 			transcriptionText: undefined,
 			fetchedText: false,
 			mp4Url: undefined,
@@ -200,7 +191,6 @@ class JobService {
 			mode,
 			startTime: undefined,
 			endTime: undefined,
-			conversionDuration: 0,
 			transcriptionText: undefined,
 			fetchedText: false,
 			mp4Url: undefined,
@@ -233,9 +223,7 @@ class JobService {
 
 	getNextQueuedJob(): ExtendedJob | null {
 		for (const job of this.jobs.values()) {
-			if (job.status === 'queued') {
-				return job;
-			}
+			if (job.status === 'queued') return job;
 		}
 		return null;
 	}
