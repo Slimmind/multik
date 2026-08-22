@@ -1,6 +1,8 @@
-import { spawn } from 'bun';
 import path from 'path';
-import { unlink, rename } from 'node:fs/promises';
+import { rename } from 'node:fs/promises';
+import type { ExtendedJob } from './JobService.ts';
+import { safeUnlink } from '../utils/fs.ts';
+import config from '../config.ts';
 
 type ProgressCallback = (progress: number) => void;
 type CompleteCallback = (url: string, ratio: number | null) => void;
@@ -9,7 +11,7 @@ type StatusCallback = (status: string) => void;
 
 class TranscriptionService {
   async transcribe(
-    job: any,
+    job: ExtendedJob,
     onProgress: ProgressCallback,
     onComplete: CompleteCallback,
     onError: ErrorCallback,
@@ -40,9 +42,9 @@ class TranscriptionService {
         stderr: 'pipe',
         env: {
           ...process.env,
-          OMP_NUM_THREADS: '2',
-          MKL_NUM_THREADS: '2',
-          OPENBLAS_NUM_THREADS: '2'
+          OMP_NUM_THREADS: String(config.ffmpeg.threads),
+          MKL_NUM_THREADS: String(config.ffmpeg.threads),
+          OPENBLAS_NUM_THREADS: String(config.ffmpeg.threads),
         }
       });
 
@@ -50,7 +52,7 @@ class TranscriptionService {
 
       let stderrLog: string[] = [];
       let progress = 0;
-      let progressInterval: any = null;
+      let progressInterval: ReturnType<typeof setInterval> | null = null;
       let startTime = 0;
       const PROCESSING_FACTOR = 0.2;
 
@@ -160,11 +162,11 @@ class TranscriptionService {
 
       const isOutputFile = job.inputPath.includes('output');
       if (!isOutputFile) {
-        try { await unlink(job.inputPath); } catch (e) {}
+        await safeUnlink(job.inputPath);
       }
 
       if (proc.signalCode === 'SIGKILL' || proc.signalCode === 'SIGTERM') {
-        try { await unlink(expectedGeneratedFile); } catch (e) {}
+        await safeUnlink(expectedGeneratedFile);
         onError('cancelled');
         return;
       }

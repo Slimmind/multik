@@ -1,8 +1,7 @@
-import { spawn } from 'bun';
 import path from 'path';
-import { unlink } from 'node:fs/promises';
 import config from '../config.ts';
-import type { Job } from '../../src/types.ts';
+import type { ExtendedJob } from './JobService.ts';
+import { safeUnlink } from '../utils/fs.ts';
 
 type ThumbnailCallback = (error: Error | null, url?: string) => void;
 type ProgressCallback = (progress: number) => void;
@@ -16,7 +15,7 @@ class FFmpegService {
 	}
 
 	async generateThumbnail(
-		job: any,
+		job: ExtendedJob,
 		callback: ThumbnailCallback,
 	): Promise<void> {
 		const thumbnailName = `thumb-${job.id}.jpg`;
@@ -77,7 +76,7 @@ class FFmpegService {
 	}
 
 	async convert(
-		job: any,
+		job: ExtendedJob,
 		onProgress: ProgressCallback,
 		onComplete: CompleteCallback,
 		onError: ErrorCallback,
@@ -122,8 +121,6 @@ class FFmpegService {
 				ffmpegArgs.push(
 					'-vf',
 					'fps=30,scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,format=yuv420p',
-					'-pix_fmt',
-					'yuv420p',
 					'-c:v',
 					'h264_v4l2m2m',
 					'-b:v',
@@ -227,17 +224,12 @@ class FFmpegService {
 			const exitCode = await proc.exited;
 			job.process = null;
 
-			// Don't delete input file for complex mode - we need intermediate results
 			if (job.mode !== 'complex') {
-				try {
-					await unlink(job.inputPath);
-				} catch (e) {}
+				await safeUnlink(job.inputPath);
 			}
 
 			if (proc.signalCode === 'SIGKILL' || proc.signalCode === 'SIGTERM') {
-				try {
-					await unlink(outputFile);
-				} catch (e) {}
+				await safeUnlink(outputFile);
 				onError('cancelled');
 			} else if (exitCode === 0) {
 				const url = `/output/${path.basename(outputFile)}`;

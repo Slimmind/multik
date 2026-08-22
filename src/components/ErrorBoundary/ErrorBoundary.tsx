@@ -1,6 +1,7 @@
 import "./error-boundary.styles.css";
 
 import React, { Component, ErrorInfo, ReactNode } from "react";
+import { t } from "../../locales/i18n";
 
 interface Props {
   children: ReactNode;
@@ -39,12 +40,12 @@ export class ErrorBoundary extends Component<Props, State> {
       return (
         <div className="error-boundary">
           <div className="error-boundary__icon">⚠️</div>
-          <h2 className="error-boundary__title">Что-то пошло не так</h2>
+          <h2 className="error-boundary__title">{t('app.error_boundary.title')}</h2>
           <p className="error-boundary__message">
-            {this.state.error?.message || "Произошла непредвиденная ошибка"}
+            {this.state.error?.message || t('app.error_boundary.unknown')}
           </p>
           <button className="error-boundary__button" onClick={this.handleRetry}>
-            Попробовать снова
+            {t('app.error_boundary.retry')}
           </button>
         </div>
       );

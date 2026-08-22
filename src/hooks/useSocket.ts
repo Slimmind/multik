@@ -36,9 +36,14 @@ interface ComplexProgressData {
 	url: string;
 }
 
+type SocketIO = (options?: { query?: Record<string, string> }) => {
+	on(event: string, handler: (data: unknown) => void): void;
+	disconnect(): void;
+};
+
 declare global {
 	interface Window {
-		io: any;
+		io: SocketIO;
 	}
 }
 
@@ -47,7 +52,7 @@ export default function useSocket(
 	onUpdateJob: (id: string, updates: Partial<Job>) => void,
 	onMoveToTop: (id: string) => void,
 ) {
-	const socketRef = useRef<any>(null);
+	const socketRef = useRef<ReturnType<SocketIO> | null>(null);
 	const { notifyJobStatus } = useNotifications();
 
 	useEffect(() => {

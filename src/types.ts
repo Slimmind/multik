@@ -28,7 +28,6 @@ export interface Job {
 	fetchedText?: boolean;
 	startTime?: number;
 	endTime?: number;
-	conversionDuration?: number;
 	// Intermediate results for complex mode
 	mp4Url?: string;
 	mp3Url?: string;

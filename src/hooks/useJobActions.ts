@@ -1,5 +1,7 @@
+import { useCallback } from 'react'
 import { Job, JobMode, EncodingMode } from '../types'
 import { t } from '../locales/i18n'
+import { API } from '../constants/routes'
 
 interface UseJobActionsProps {
   jobs: Job[];
@@ -21,67 +23,69 @@ export const useJobActions = ({
   setMode
 }: UseJobActionsProps) => {
 
-  const handleFilesSelected = (files: File[], mode: JobMode, encodingMode: EncodingMode, addToQueue: (jobs: Job[]) => void) => {
+  const handleFilesSelected = useCallback((
+    files: File[],
+    mode: JobMode,
+    encodingMode: EncodingMode,
+    addToQueue: (jobs: Job[]) => void,
+  ) => {
     const newJobs: Job[] = Array.from(files).map(file => ({
-      id: `job-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-      file: file,
+      id: `job-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`,
+      file,
       filename: file.name,
-      mode: mode,
-      encodingMode: encodingMode,
+      mode,
+      encodingMode,
       status: 'pending',
       progress: 0,
-      size: file.size
+      size: file.size,
     }))
-
     setJobs(prev => [...newJobs, ...prev])
     addToQueue(newJobs)
-  }
+  }, [setJobs])
 
-  const handleCancel = async (id: string) => {
+  const handleCancel = useCallback(async (id: string) => {
     if (cancelUpload(id)) {
       updateJob(id, { status: 'error', error: t('app.status.cancelled') })
       return
     }
-
     try {
-      await fetch('/cancel', {
+      await fetch(API.CANCEL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobId: id })
+        body: JSON.stringify({ jobId: id }),
       })
       updateJob(id, { status: 'error', error: t('app.status.cancelled') })
     } catch (e) {
       console.error(e)
     }
-  }
+  }, [cancelUpload, updateJob])
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = useCallback(async (id: string) => {
     setJobs(prev => prev.filter(j => j.id !== id))
     try {
-      await fetch('/delete', {
+      await fetch(API.DELETE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobId: id })
+        body: JSON.stringify({ jobId: id }),
       })
     } catch (e) {
       console.error(e)
     }
-  }
+  }, [setJobs])
 
-  const handleRetry = (id: string) => {
+  const handleRetry = useCallback((id: string) => {
     const job = jobs.find(j => j.id === id)
     if (!job || !job.file) {
-      alert(t('app.job.no_file_retry'))
+      console.warn('No file available for retry:', id)
       return
     }
-
     updateJob(id, { status: 'pending', error: null, progress: 0 })
     retryUpload(job)
-  }
+  }, [jobs, updateJob, retryUpload])
 
-  const handleTranscribe = async (id: string, audioUrl: string) => {
+  const handleTranscribe = useCallback(async (id: string, audioUrl: string) => {
     const sourceJob = jobs.find(j => j.id === id)
-    const newId = `job-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
+    const newId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`
 
     const newJob: Job = {
       id: newId,
@@ -90,35 +94,43 @@ export const useJobActions = ({
       status: 'pending',
       progress: 0,
       sourceAudioUrl: audioUrl,
-      thumbnail: null
+      thumbnail: null,
     }
 
     setJobs(prev => [newJob, ...prev])
     setMode('transcription')
 
     try {
-      const res = await fetch('/transcribe', {
+      const res = await fetch(API.TRANSCRIBE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobId: newId, audioUrl, clientId })
+        body: JSON.stringify({ jobId: newId, audioUrl, clientId }),
       })
       if (!res.ok) throw new Error('API Error')
     } catch (e) {
       updateJob(newId, { status: 'error', error: t('app.errors.api_fail') })
     }
-  }
+  }, [jobs, setJobs, updateJob, clientId, setMode])
 
-  const handleCorrect = async (id: string, text: string) => {
-    const res = await fetch('/correct', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text })
-    })
-    if (!res.ok) throw new Error('Failed to correct')
-    const data = await res.json()
-    updateJob(id, { transcriptionText: data.correctedText })
-    return data.correctedText
-  }
+  const handleCorrect = useCallback(async (
+    id: string,
+    text: string,
+  ): Promise<{ success: boolean; text?: string }> => {
+    try {
+      const res = await fetch(API.CORRECT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      })
+      if (!res.ok) return { success: false }
+      const data = await res.json() as { correctedText: string }
+      updateJob(id, { transcriptionText: data.correctedText })
+      return { success: true, text: data.correctedText }
+    } catch (e) {
+      console.error('handleCorrect error:', e)
+      return { success: false }
+    }
+  }, [updateJob])
 
   return {
     handleFilesSelected,
@@ -126,6 +138,6 @@ export const useJobActions = ({
     handleDelete,
     handleRetry,
     handleTranscribe,
-    handleCorrect
+    handleCorrect,
   }
 }

@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { Job } from '../types'
 import { t } from '../locales/i18n'
+import { API } from '../constants/routes'
 
 export default function useUploadQueue(clientId: string, updateJob: (id: string, updates: Partial<Job>) => void) {
   const uploadQueue = useRef<Job[]>([])
@@ -59,7 +60,7 @@ export default function useUploadQueue(clientId: string, updateJob: (id: string,
       processUploadQueue()
     }
 
-    xhr.open('POST', '/upload', true)
+    xhr.open('POST', API.UPLOAD, true)
     xhr.send(fd)
   }
 

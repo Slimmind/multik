@@ -1,11 +1,11 @@
 import path from 'path';
-import { unlink } from 'node:fs/promises';
 import type { Request, Response } from 'express';
 import jobService from '../services/JobService.ts';
 import ffmpegService from '../services/FFmpegService.ts';
 import queueService from '../services/QueueService.ts';
 import socketHandler from '../socket/SocketHandler.ts';
-import config from '../config.ts';
+import geminiService from '../services/GeminiService.ts';
+import { safeUnlink } from '../utils/fs.ts';
 
 class JobController {
 	getJobs(req: Request, res: Response): void {
@@ -40,7 +40,7 @@ class JobController {
 			const clientId = req.body.clientId;
 			const jobId = req.body.jobId;
 			const mode = req.body.mode || 'video';
-			const encodingMode = req.body.encodingMode || 'hardware';
+			const encodingMode = req.body.encodingMode || 'software';
 
 			if (!clientId || !jobId) {
 				res.status(400).json({ error: 'Нет clientId или jobId' });
@@ -118,28 +118,16 @@ class JobController {
 
 			jobService.deleteJob(jobId);
 
-			const safeUnlink = async (
-				filePath: string | undefined | null,
-				type: string,
-			) => {
-				if (!filePath) return;
-				const targetPath = path.isAbsolute(filePath)
+			const resolveUrl = (filePath: string | undefined | null) => {
+				if (!filePath) return filePath;
+				return path.isAbsolute(filePath)
 					? filePath
 					: path.resolve(filePath.startsWith('/') ? '.' + filePath : filePath);
-
-				try {
-					if (await Bun.file(targetPath).exists()) {
-						await unlink(targetPath);
-						console.log(`Deleted ${type}: ${targetPath}`);
-					}
-				} catch (e) {
-					console.error(`Error deleting ${type}:`, e);
-				}
 			};
 
-			await safeUnlink(job.url, 'output file');
-			await safeUnlink(job.thumbnail, 'thumbnail');
-			await safeUnlink(job.inputPath, 'input file');
+			await safeUnlink(resolveUrl(job.url));
+			await safeUnlink(resolveUrl(job.thumbnail));
+			await safeUnlink(resolveUrl(job.inputPath));
 
 			res.json({ status: 'deleted' });
 			return;
@@ -181,47 +169,15 @@ class JobController {
 			return;
 		}
 
-		const apiKey = config.gemini.apiKey;
-		if (!apiKey) {
-			res.status(500).json({ error: 'API ключ не настроен' });
-			return;
-		}
-
 		try {
-			const response = await fetch(
-				`https://generativelanguage.googleapis.com/v1beta/models/${config.gemini.model}:generateContent?key=${apiKey}`,
-				{
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({
-						contents: [
-							{
-								parts: [
-									{
-										text: `Исправь орфографические ошибки и ошибки пунктуации в следующем тексте. Верни только исправленный текст без каких-либо пояснений:\n\n${text}`,
-									},
-								],
-							},
-						],
-					}),
-				},
-			);
-
-			if (!response.ok) {
-				const errorData = await response.text();
-				console.error('Gemini API error:', errorData);
-				res.status(500).json({ error: 'Ошибка API' });
-				return;
-			}
-
-			const data: any = await response.json();
-			const correctedText =
-				data.candidates?.[0]?.content?.parts?.[0]?.text || text;
-
+			const correctedText = await geminiService.correctText(text);
 			res.json({ correctedText });
-		} catch (e) {
+		} catch (e: unknown) {
 			console.error('AI correction error:', e);
-			res.status(500).json({ error: 'Ошибка обработки' });
+			const msg = e instanceof Error && e.message === 'Gemini API key not configured'
+				? 'API ключ не настроен'
+				: 'Ошибка обработки';
+			res.status(500).json({ error: msg });
 		}
 	}
 }

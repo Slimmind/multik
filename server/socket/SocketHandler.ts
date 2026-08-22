@@ -27,7 +27,7 @@ class SocketHandler {
     });
   }
 
-  emitToClient(clientId: string, event: string, data: any): void {
+  emitToClient(clientId: string, event: string, data: Record<string, unknown>): void {
     const socketId = this.clients.get(clientId);
     if (socketId && this.io) {
       this.io.to(socketId).emit(event, data);
