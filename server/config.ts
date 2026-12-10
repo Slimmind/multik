@@ -4,6 +4,7 @@ interface Config {
 	ffmpeg: {
 		threads: number;
 		videoBitrate: string;
+		hwVideoBitrate: string;
 		videoPreset: string;
 		thumbnailWidth: number;
 	};
@@ -31,6 +32,7 @@ const config: Config = {
 	ffmpeg: {
 		threads: parseInt(process.env.FFMPEG_THREADS || '4', 10),
 		videoBitrate: process.env.FFMPEG_VIDEO_BITRATE || '10M',
+		hwVideoBitrate: process.env.FFMPEG_HW_VIDEO_BITRATE || '20M',
 		videoPreset: process.env.FFMPEG_PRESET || 'fast',
 		thumbnailWidth: parseInt(process.env.FFMPEG_THUMB_WIDTH || '320', 10),
 	},

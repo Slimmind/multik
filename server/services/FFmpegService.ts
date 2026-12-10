@@ -120,11 +120,13 @@ class FFmpegService {
 			} else {
 				ffmpegArgs.push(
 					'-vf',
-					'fps=30,scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,format=yuv420p',
+					'fps=30,scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,unsharp=lx=5:ly=5:la=0.8,format=yuv420p',
 					'-c:v',
 					'h264_v4l2m2m',
 					'-b:v',
-					config.ffmpeg.videoBitrate,
+					config.ffmpeg.hwVideoBitrate,
+					'-g',
+					'30',
 					'-c:a',
 					'aac',
 				);
