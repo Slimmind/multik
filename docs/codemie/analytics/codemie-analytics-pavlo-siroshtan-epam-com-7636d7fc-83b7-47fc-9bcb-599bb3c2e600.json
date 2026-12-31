@@ -1,0 +1,251 @@
+{
+  "meta": {
+    "generatedAt": "2026-12-10T15:10:48.326Z",
+    "rangeLabel": "all",
+    "agents": [
+      "claude"
+    ],
+    "projectFilter": "all",
+    "totals": {
+      "sessions": 1,
+      "durationMs": 1683729,
+      "turns": 10,
+      "files": 2,
+      "netLines": 0,
+      "toolCallsTotal": 14,
+      "toolSuccessRate": 100,
+      "totalCostUSD": 0.44339229,
+      "cacheReadCostUSD": 0.10149579,
+      "pricedSessions": 1
+    },
+    "unpricedModels": [],
+    "estimatedModels": [],
+    "localModels": [],
+    "coverage": [
+      {
+        "agentName": "claude",
+        "total": 1,
+        "priced": 1,
+        "withLog": 1
+      }
+    ],
+    "userEmail": "pavlo_siroshtan@epam.com",
+    "periodStart": "2026-12-10T14:42:41.638Z",
+    "periodEnd": "2026-12-10T15:10:45.367Z"
+  },
+  "sessions": [
+    {
+      "sessionId": "7636d7fc-83b7-47fc-9bcb-599bb3c2e600",
+      "agentName": "claude",
+      "provider": "ai-run-sso",
+      "title": "давай сделаем дефолтным software конвертацию, а не hardware для raspberry pi",
+      "project": "/Users/Pavlo_Siroshtan/Sites/multik",
+      "branch": "master",
+      "startTime": 1796913761638,
+      "durationMs": 1683729,
+      "turns": 10,
+      "fileOps": 2,
+      "linesAdded": 0,
+      "linesRemoved": 0,
+      "linesModified": 0,
+      "netLines": 0,
+      "filesChanged": 0,
+      "filesWritten": 0,
+      "filesEdited": 0,
+      "toolCallsTotal": 14,
+      "toolCallsSuccess": 14,
+      "toolCallsFailure": 0,
+      "models": [
+        "claude-sonnet-4-6"
+      ],
+      "languages": [
+        "typescript"
+      ],
+      "tools": [
+        {
+          "toolName": "Bash",
+          "totalCalls": 12,
+          "successCount": 12,
+          "failureCount": 0,
+          "successRate": 100
+        },
+        {
+          "toolName": "Read",
+          "totalCalls": 2,
+          "successCount": 2,
+          "failureCount": 0,
+          "successRate": 100
+        }
+      ],
+      "tokens": {
+        "input": 12,
+        "output": 5057,
+        "cacheRead": 307563,
+        "cacheCreation": 39154,
+        "cacheCreation1h": 39154,
+        "total": 351786
+      },
+      "costUSD": 0.44339229,
+      "cacheReadCostUSD": 0.10149579,
+      "perModelCost": [
+        {
+          "model": "claude-sonnet-4-6",
+          "tokens": {
+            "input": 12,
+            "output": 5057,
+            "cacheRead": 307563,
+            "cacheCreation": 39154,
+            "cacheCreation1h": 39154,
+            "total": 351786
+          },
+          "costUSD": 0.44339229,
+          "unpriced": false
+        }
+      ],
+      "hadLog": true,
+      "agentSessionFile": "/Users/Pavlo_Siroshtan/.claude/projects/-Users-Pavlo-Siroshtan-Sites-multik/6a18da59-6303-42d4-82ee-72b0f3874222.jsonl",
+      "costSeries": [
+        {
+          "t": 1796914164579,
+          "cost": 0.08963361,
+          "tokens": 31343
+        },
+        {
+          "t": 1796914168719,
+          "cost": 0.10523601,
+          "tokens": 62978
+        },
+        {
+          "t": 1796914175550,
+          "cost": 0.20945232000000003,
+          "tokens": 95766
+        },
+        {
+          "t": 1796914179787,
+          "cost": 0.23479038000000002,
+          "tokens": 128965
+        },
+        {
+          "t": 1796914187468,
+          "cost": 0.2654058,
+          "tokens": 163745
+        },
+        {
+          "t": 1796914194461,
+          "cost": 0.29515167000000003,
+          "tokens": 199434
+        },
+        {
+          "t": 1796914197477,
+          "cost": 0.31924992,
+          "tokens": 235845
+        },
+        {
+          "t": 1796914204413,
+          "cost": 0.34555191,
+          "tokens": 273319
+        },
+        {
+          "t": 1796914206630,
+          "cost": 0.39660225000000005,
+          "tokens": 311213
+        },
+        {
+          "t": 1796914217087,
+          "cost": 0.44339229,
+          "tokens": 351786
+        }
+      ],
+      "costSource": "native-estimate",
+      "costBasis": "standard-api-tokens",
+      "dispatchesComplete": true,
+      "rootOwnCostUSD": 0.4030839,
+      "unlinkedCostUSD": 0,
+      "unlinkedAgentIds": [],
+      "observedEnd": 1796915445367,
+      "rootOwnTokens": {
+        "input": 12,
+        "output": 5057,
+        "cacheRead": 307563,
+        "cacheCreation": 39154,
+        "cacheCreation1h": 39154,
+        "total": 351786
+      },
+      "unlinkedTokens": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheCreation": 0,
+        "cacheCreation1h": 0,
+        "total": 0
+      },
+      "modelTimeline": [
+        {
+          "t": 1796914164579,
+          "model": "claude-sonnet-4-6",
+          "costUSD": 0.08963361,
+          "tokens": 31343
+        },
+        {
+          "t": 1796914168719,
+          "model": "claude-sonnet-4-6",
+          "costUSD": 0.0156024,
+          "tokens": 31635
+        },
+        {
+          "t": 1796914175550,
+          "model": "claude-sonnet-4-6",
+          "costUSD": 0.10421631,
+          "tokens": 32788
+        },
+        {
+          "t": 1796914179787,
+          "model": "claude-sonnet-4-6",
+          "costUSD": 0.02533806,
+          "tokens": 33199
+        },
+        {
+          "t": 1796914187468,
+          "model": "claude-sonnet-4-6",
+          "costUSD": 0.03061542,
+          "tokens": 34780
+        },
+        {
+          "t": 1796914194461,
+          "model": "claude-sonnet-4-6",
+          "costUSD": 0.02974587,
+          "tokens": 35689
+        },
+        {
+          "t": 1796914197477,
+          "model": "claude-sonnet-4-6",
+          "costUSD": 0.02409825,
+          "tokens": 36411
+        },
+        {
+          "t": 1796914204413,
+          "model": "claude-sonnet-4-6",
+          "costUSD": 0.02630199,
+          "tokens": 37474
+        },
+        {
+          "t": 1796914206630,
+          "model": "claude-sonnet-4-6",
+          "costUSD": 0.05105034,
+          "tokens": 37894
+        },
+        {
+          "t": 1796914217087,
+          "model": "claude-sonnet-4-6",
+          "costUSD": 0.04679004,
+          "tokens": 40573
+        }
+      ],
+      "routedTurnsPct": 0,
+      "skillInvocations": [],
+      "agentInvocations": [],
+      "commandInvocations": [],
+      "sessionSource": "Pure chat"
+    }
+  ]
+}

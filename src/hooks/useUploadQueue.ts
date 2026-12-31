@@ -1,98 +1,92 @@
-import { useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { Job } from '../types'
 import { t } from '../locales/i18n'
 import { API } from '../constants/routes'
 
-export default function useUploadQueue(clientId: string, updateJob: (id: string, updates: Partial<Job>) => void) {
-  const uploadQueue = useRef<Job[]>([])
-  const isUploading = useRef(false)
-  const activeUploads = useRef(new Map<string, XMLHttpRequest>()) // Map jobId -> xhr
+function getErrorMessage(xhr: XMLHttpRequest): string {
+  try {
+    return JSON.parse(xhr.responseText).error || t('app.upload.error_generic')
+  } catch {
+    return t('app.upload.error_generic')
+  }
+}
 
-  const processUploadQueue = () => {
-    if (isUploading.current || uploadQueue.current.length === 0) return
+type UpdateJob = (id: string, updates: Partial<Job>) => void
 
-    isUploading.current = true
-    const job = uploadQueue.current.shift()
+export default function useUploadQueue(
+  clientId: string,
+  updateJob: UpdateJob,
+  updateUploadingJob: UpdateJob,
+) {
+  const queue = useRef<Job[]>([])
+  const active = useRef<{ id: string; xhr: XMLHttpRequest } | null>(null)
 
-    if (!job || !job.file) {
-        isUploading.current = false;
-        processUploadQueue();
-        return;
+  const processQueue = useCallback(() => {
+    if (active.current) return
+    const job = queue.current.shift()
+    if (!job?.file) return
+
+    const { id } = job
+    const finish = () => {
+      active.current = null
+      processQueue()
     }
-
-    // Visual update
-    updateJob(job.id, { status: 'uploading' })
 
     const fd = new FormData()
     fd.append('video', job.file)
     fd.append('clientId', clientId)
-    fd.append('jobId', job.id)
+    fd.append('jobId', id)
     fd.append('mode', job.mode)
     if (job.encodingMode) fd.append('encodingMode', job.encodingMode)
 
     const xhr = new XMLHttpRequest()
-    activeUploads.current.set(job.id, xhr)
+    active.current = { id, xhr }
+    updateJob(id, { status: 'uploading' })
 
     xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) {
-        const percent = Math.round((e.loaded / e.total) * 100)
-        updateJob(job.id, { progress: percent })
-      }
+      if (e.lengthComputable) updateUploadingJob(id, { progress: Math.round((e.loaded / e.total) * 100) })
     }
-
     xhr.onload = () => {
-      activeUploads.current.delete(job.id)
-      if (xhr.status === 200) {
-        updateJob(job.id, { status: 'pending', progress: 0 }) // Server takes over
-      } else {
-        let msg = t('app.upload.error_generic')
-        try { msg = JSON.parse(xhr.responseText).error || msg } catch (e) { }
-        updateJob(job.id, { status: 'error', error: msg })
-      }
-      isUploading.current = false
-      processUploadQueue()
+      updateUploadingJob(id, xhr.status === 200
+        ? { status: 'queued', progress: 0 }
+        : { status: 'error', error: getErrorMessage(xhr) })
+      finish()
     }
-
     xhr.onerror = () => {
-      activeUploads.current.delete(job.id)
-      updateJob(job.id, { status: 'error', error: t('app.upload.network_error') })
-      isUploading.current = false
-      processUploadQueue()
+      updateUploadingJob(id, { status: 'error', error: t('app.upload.network_error') })
+      finish()
     }
+    xhr.onabort = finish
 
     xhr.open('POST', API.UPLOAD, true)
     xhr.send(fd)
-  }
+  }, [clientId, updateJob, updateUploadingJob])
 
-  const addToQueue = (newJobs: Job[]) => {
-    newJobs.forEach(job => {
-      uploadQueue.current.push(job)
-    })
-    processUploadQueue()
-  }
+  const enqueueUploads = useCallback((jobs: Job[]) => {
+    queue.current.push(...jobs)
+    processQueue()
+  }, [processQueue])
 
-  const cancelUpload = (id: string) => {
-    if (activeUploads.current.has(id)) {
-      activeUploads.current.get(id)?.abort()
-      activeUploads.current.delete(id)
-      isUploading.current = false
-      processUploadQueue()
+  const cancelUpload = useCallback((id: string): boolean => {
+    if (active.current?.id === id) {
+      active.current.xhr.abort()
       return true
     }
 
-    const qIdx = uploadQueue.current.findIndex(j => j.id === id)
-    if (qIdx !== -1) {
-      uploadQueue.current.splice(qIdx, 1)
-      return true
+    const index = queue.current.findIndex(job => job.id === id)
+    if (index === -1) return false
+    queue.current.splice(index, 1)
+    return true
+  }, [])
+
+  // A reload interrupts uploads, and the browser does not keep the selected files
+  useEffect(() => {
+    const warnAboutUploads = (e: BeforeUnloadEvent) => {
+      if (active.current || queue.current.length > 0) e.preventDefault()
     }
+    window.addEventListener('beforeunload', warnAboutUploads)
+    return () => window.removeEventListener('beforeunload', warnAboutUploads)
+  }, [])
 
-    return false
-  }
-
-  const retryUpload = (job: Job) => {
-    uploadQueue.current.push(job)
-    processUploadQueue()
-  }
-
-  return { addToQueue, cancelUpload, retryUpload, activeUploads }
+  return { enqueueUploads, cancelUpload }
 }

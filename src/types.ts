@@ -18,17 +18,30 @@ export interface Job {
 	mode: JobMode;
 	status: JobStatus;
 	progress: number;
-	size?: number;
 	error?: string | null;
 	url?: string;
-	thumbnail?: string | null;
-	compressionRatio?: number;
-	sourceAudioUrl?: string;
+	thumbnail?: string;
+	compressionRatio?: number | null;
 	transcriptionText?: string;
-	fetchedText?: boolean;
 	startTime?: number;
-	endTime?: number;
 	// Intermediate results for complex mode
 	mp4Url?: string;
 	mp3Url?: string;
+}
+
+export interface ServerEvents {
+	// Current state of the client's jobs, newest first; sent on every (re)connect
+	jobs: Job[];
+	status_change: { id: string; status: JobStatus; startTime: number };
+	progress: { id: string; progress: number };
+	complete: {
+		id: string;
+		filename: string;
+		url: string;
+		compressionRatio: number | null;
+		duration: string;
+	};
+	error: { id: string; filename: string; message: string };
+	thumbnail: { id: string; url: string };
+	complex_progress: { id: string; stage: 'mp4' | 'mp3'; url: string };
 }

@@ -1,5 +1,5 @@
-import { renderHook, act } from '@testing-library/react'
-import { describe, it, expect, beforeEach, mock, spyOn } from 'bun:test'
+import { renderHook } from '@testing-library/react'
+import { describe, it, expect, beforeEach, mock } from 'bun:test'
 import { useNotifications } from './useNotifications'
 
 describe('useNotifications Hook', () => {
@@ -7,10 +7,7 @@ describe('useNotifications Hook', () => {
     mock.restore()
 
     // Mock Notification API
-    global.Notification = mock(function(title: string, options?: any) {
-        this.title = title;
-        this.options = options;
-    }) as any;
+    global.Notification = mock(function() {}) as any;
     (global.Notification as any).permission = 'default';
     (global.Notification as any).requestPermission = mock(() => Promise.resolve('granted'));
   })

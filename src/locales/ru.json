@@ -2,7 +2,6 @@
 	"app": {
 		"title": "Multik",
 		"encoding_mode": {
-			"label": "Режим кодирования",
 			"software": "Программный (CPU)",
 			"hardware": "Аппаратный (GPU)",
 			"disabled_hint": "Режим заблокирован во время обработки или на сторонних устройствах"
@@ -19,8 +18,6 @@
 		"upload": {
 			"drop_hint": "Перетащите файлы сюда или кликните для выбора",
 			"error_generic": "Ошибка загрузки",
-			"error_type": "Недопустимый тип файла",
-			"error_size": "Файл слишком большой",
 			"network_error": "Ошибка сети",
 			"alert_text": "Вкладка \"{mode}\" принимает только {expected} файлы.",
 			"alert_skipped": "Пропущены файлы:"
@@ -29,15 +26,12 @@
 			"pending": "Ожидание загрузки",
 			"uploading": "Загрузка",
 			"queued": "Ожидание обработки",
-			"processing": "Обработка",
 			"completed": "Готово",
 			"error": "Ошибка",
 			"cancelled": "Отменено",
 			"extracting": "Экстракция аудио...",
 			"transcribing": "Транскрибация...",
 			"converting": "Конвертация...",
-			"preparing": "Подготовка...",
-			"complex_processing": "Комплексная обработка...",
 			"converting_to_mp4": "Конвертация в MP4",
 			"extracting_audio": "Извлечение аудио",
 			"transcribing_audio": "Транскрибация",
@@ -47,8 +41,6 @@
 			"cancel": "Отмена",
 			"delete": "Удалить",
 			"retry": "Повторить",
-			"transcribe": "Транскрибировать",
-			"correct": "Исправить (AI)",
 			"download": "Скачать",
 			"download_mp4": "Скачать MP4",
 			"download_mp3": "Скачать MP3",
@@ -56,19 +48,12 @@
 		},
 		"job": {
 			"ratio": "сжато на",
-			"duration": "Длительность",
 			"loading_text": "Загрузка текста...",
 			"copy_tooltip": "Копировать",
-			"ai_tooltip": "AI обработка",
-			"no_file_retry": "Файл недоступен для повтора (обновите страницу и попробуйте загрузить заново)"
+			"ai_tooltip": "AI обработка"
 		},
 		"footer": {
 			"rights": "All rights reserved."
-		},
-		"errors": {
-			"api_fail": "Ошибка API",
-			"network": "Ошибка сети",
-			"server_start_fail": "Сбой запуска"
 		},
 		"error_boundary": {
 			"title": "Что-то пошло не так",

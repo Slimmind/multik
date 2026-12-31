@@ -1,38 +1,36 @@
 import { Job } from '../types'
 import { t } from '../locales/i18n'
 
-export function getComplexStage(job: Job): { stage: string; text: string } | null {
-  if (job.mode !== 'complex') return null
+export function getComplexStageText(job: Job): string {
+  if (!job.mp4Url) return t('app.status.converting_to_mp4')
+  if (!job.mp3Url) return t('app.status.extracting_audio')
+  return t('app.status.transcribing_audio')
+}
 
-  if (job.status === 'processing') {
-    if (!job.mp4Url) return { stage: 'mp4', text: t('app.status.converting_to_mp4') }
-    if (job.mp4Url && !job.mp3Url) return { stage: 'mp3', text: t('app.status.extracting_audio') }
-    if (job.mp3Url && !job.url) return { stage: 'transcription', text: t('app.status.transcribing_audio') }
+function getProcessingText(job: Job): string {
+  switch (job.mode) {
+    case 'transcription': return t('app.status.transcribing')
+    case 'audio': return t('app.status.extracting')
+    case 'complex': return getComplexStageText(job)
+    default: return t('app.status.converting')
   }
-
-  if (job.status === 'completed') return { stage: 'done', text: t('app.status.completed') }
-
-  return null
 }
 
 export function getStatusText(job: Job): string {
-  if (job.status === 'uploading') return `${t('app.status.uploading')}... ${job.progress}%`
-  if (job.status === 'queued') return t('app.status.queued')
-  if (job.status === 'processing') {
-    if (job.mode === 'transcription') return `${t('app.status.transcribing')} ${job.progress}%`
-    if (job.mode === 'audio') return `${t('app.status.extracting')} ${job.progress}%`
-    if (job.mode === 'complex') {
-      const stage = getComplexStage(job)
-      if (stage) return `${stage.text} ${job.progress}%`
-      return `${t('app.status.complex_processing')} ${job.progress}%`
+  switch (job.status) {
+    case 'uploading':
+      return `${t('app.status.uploading')}... ${job.progress}%`
+    case 'queued':
+      return t('app.status.queued')
+    case 'processing':
+      return `${getProcessingText(job)} ${job.progress}%`
+    case 'completed': {
+      const ratio = job.compressionRatio ? ` (${t('app.job.ratio')} ${job.compressionRatio}%)` : ''
+      return t('app.status.completed') + ratio
     }
-    return `${t('app.status.converting')} ${job.progress}%`
+    case 'error':
+      return `${t('app.status.error')}: ${job.error || t('app.status.unknown_error')}`
+    default:
+      return t('app.status.pending')
   }
-  if (job.status === 'completed') {
-    let text = t('app.status.completed')
-    if (job.compressionRatio) text += ` (${t('app.job.ratio')} ${job.compressionRatio}%)`
-    return text
-  }
-  if (job.status === 'error') return `${t('app.status.error')}: ${job.error || t('app.status.unknown_error')}`
-  return t('app.status.pending')
 }

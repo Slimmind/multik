@@ -332,28 +332,6 @@ body.dark-mode .thumbnail-placeholder {
   transform: scale(0.95);
 }
 
-/* Transcription Checkbox */
-.transcription-checkbox {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.transcription-checkbox input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--primary-color);
-  cursor: pointer;
-}
-
-.transcription-checkbox label {
-  cursor: pointer;
-  user-select: none;
-}
-
 .textarea-container {
   position: relative;
 }

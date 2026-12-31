@@ -1,18 +1,12 @@
 import ru from './ru.json';
 
-type TranslationKeys = typeof ru;
-
 // Simple i18n implementation
 // In a real app we might use react-i18next,
 // but for this small project a simple helper is enough.
 
-export const translations = ru;
-
-export type Locale = 'ru';
-
-export const getTranslation = (path: string, replacements?: Record<string, string>): string => {
+export const t = (path: string, replacements?: Record<string, string>): string => {
   const keys = path.split('.');
-  let result: any = translations;
+  let result: any = ru;
 
   for (const key of keys) {
     if (result[key] === undefined) {
@@ -31,5 +25,3 @@ export const getTranslation = (path: string, replacements?: Record<string, strin
 
   return typeof value === 'string' ? value : path;
 };
-
-export const t = getTranslation;

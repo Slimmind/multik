@@ -1,7 +1,14 @@
-import React, { useRef, useState, ChangeEvent, DragEvent } from 'react';
+import { useRef, useState, ChangeEvent, DragEvent } from 'react';
 import { JobMode } from '../../types';
 import { t } from '../../locales/i18n';
 import './upload-zone.styles.css';
+
+const INPUT_TYPES: Record<JobMode, 'video' | 'audio'> = {
+	video: 'video',
+	audio: 'video',
+	complex: 'video',
+	transcription: 'audio',
+};
 
 interface UploadZoneProps {
 	onFilesSelected: (files: File[]) => void;
@@ -36,62 +43,21 @@ export const UploadZone = ({ onFilesSelected, mode }: UploadZoneProps) => {
 		e.target.value = ''; // Reset input
 	};
 
-	const handleFiles = (files: FileList) => {
-		if (files.length > 0) {
-			const validFiles: File[] = [];
-			const invalidFiles: string[] = [];
+	const handleFiles = (fileList: FileList) => {
+		const files = Array.from(fileList);
+		const isValid = (file: File) => file.type.startsWith(`${INPUT_TYPES[mode]}/`);
+		const validFiles = files.filter(isValid);
+		const skippedNames = files.filter((file) => !isValid(file)).map((file) => file.name);
 
-			Array.from(files).forEach((file) => {
-				const type = file.type;
-				const isVideo = type.startsWith('video/');
-				const isAudio = type.startsWith('audio/');
-
-				let isValid = false;
-
-				if (mode === 'video' || mode === 'audio' || mode === 'complex') {
-					// For 'video' (conversion), 'audio' (extraction), and 'complex' we expect VIDEO input
-					isValid = isVideo;
-				} else if (mode === 'transcription') {
-					// Transcription expects AUDIO input
-					isValid = isAudio;
-				}
-
-				if (isValid) {
-					validFiles.push(file);
-				} else {
-					invalidFiles.push(file.name);
-				}
+		if (skippedNames.length > 0) {
+			const alertText = t('app.upload.alert_text', {
+				mode: t(mode === 'video' ? 'app.modes.video_full' : `app.modes.${mode}`),
+				expected: t(`app.modes.expected_${INPUT_TYPES[mode]}`),
 			});
-
-			if (invalidFiles.length > 0) {
-				const modeName =
-					mode === 'transcription'
-						? t('app.modes.transcription')
-						: mode === 'audio'
-							? t('app.modes.audio')
-							: mode === 'complex'
-								? t('app.modes.complex')
-								: t('app.modes.video_full');
-				const expected =
-					mode === 'transcription'
-						? t('app.modes.expected_audio')
-						: t('app.modes.expected_video');
-
-				const alertText = t('app.upload.alert_text')
-					.replace('{mode}', modeName)
-					.replace('{expected}', expected);
-
-				alert(
-					`${alertText}\n\n${t('app.upload.alert_skipped')}\n${invalidFiles.join(
-						'\n',
-					)}`,
-				);
-			}
-
-			if (validFiles.length > 0) {
-				onFilesSelected(validFiles);
-			}
+			alert(`${alertText}\n\n${t('app.upload.alert_skipped')}\n${skippedNames.join('\n')}`);
 		}
+
+		if (validFiles.length > 0) onFilesSelected(validFiles);
 	};
 
 	return (

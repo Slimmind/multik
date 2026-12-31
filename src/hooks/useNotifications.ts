@@ -1,5 +1,4 @@
 import { useCallback } from 'react';
-import { Job } from '../types';
 import { t } from '../locales/i18n';
 
 export const useNotifications = () => {
@@ -24,17 +23,13 @@ export const useNotifications = () => {
     }
   }, []);
 
-  const notifyJobStatus = useCallback((job: Job) => {
-    if (job.status === 'completed') {
-      showNotification(`${t('app.title')}: ${t('app.status.completed')}`, {
-        body: job.filename
-      });
-    } else if (job.status === 'error') {
-      showNotification(`${t('app.title')}: ${t('app.status.error')}`, {
-        body: `${job.filename}: ${job.error || t('app.status.unknown_error')}`
-      });
-    }
+  const notifyCompleted = useCallback((filename: string) => {
+    showNotification(`${t('app.title')}: ${t('app.status.completed')}`, { body: filename });
   }, [showNotification]);
 
-  return { requestPermission, showNotification, notifyJobStatus };
+  const notifyError = useCallback((filename: string, message: string) => {
+    showNotification(`${t('app.title')}: ${t('app.status.error')}`, { body: `${filename}: ${message}` });
+  }, [showNotification]);
+
+  return { requestPermission, showNotification, notifyCompleted, notifyError };
 };

@@ -1,11 +1,10 @@
-import React, { createContext, useContext } from 'react'
+import { createContext, useContext } from 'react'
 
 interface JobActionsContextValue {
   onCancel: (id: string) => void
   onDelete: (id: string) => void
   onRetry: (id: string) => void
-  onTranscribe: (id: string, audioUrl: string) => void
-  onCorrect: (id: string, text: string) => Promise<{ success: boolean; text?: string }>
+  onCorrect: (id: string, text: string) => Promise<boolean>
 }
 
 const JobActionsContext = createContext<JobActionsContextValue | null>(null)

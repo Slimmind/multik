@@ -18,8 +18,7 @@ const mockActions = {
   onDelete: jest.fn(),
   onCancel: jest.fn(),
   onRetry: jest.fn(),
-  onTranscribe: jest.fn(),
-  onCorrect: jest.fn().mockResolvedValue({ success: true }),
+  onCorrect: jest.fn().mockResolvedValue(true),
 }
 
 const renderWithContext = (job: Job) =>
@@ -44,10 +43,15 @@ describe('JobItem Component', () => {
   })
 
   it('shows error message when job status is error', () => {
-    const errorJob: Job = { ...mockJob, status: 'error', error: 'Something went wrong' }
+    const errorJob: Job = { ...mockJob, status: 'error', error: 'Something went wrong', file: new File([], 'a.mp4') }
     const { getByText } = renderWithContext(errorJob)
     expect(getByText(new RegExp(`${t('app.status.error')}: Something went wrong`))).toBeInTheDocument()
     expect(getByText(t('app.actions.retry'))).toBeInTheDocument()
+  })
+
+  it('hides retry when the source file is not available', () => {
+    const { queryByText } = renderWithContext({ ...mockJob, status: 'error' })
+    expect(queryByText(t('app.actions.retry'))).toBeNull()
   })
 
   it('shows progress when uploading', () => {

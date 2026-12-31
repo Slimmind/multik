@@ -1,44 +1,42 @@
 import jobService from './JobService.ts';
-import type { ExtendedJob } from './JobService.ts';
+import type { ServerJob } from './JobService.ts';
 import ffmpegService from './FFmpegService.ts';
 import transcriptionService from './TranscriptionService.ts';
 import socketHandler from '../socket/SocketHandler.ts';
-import path from 'path';
-import { safeUnlink, formatDuration } from '../utils/fs.ts';
+import { outputUrlToPath, safeUnlink } from '../utils/fs.ts';
+import { formatDuration } from '../../src/utils/format.ts';
 
-type ProgressCb = (progress: number) => void;
-type StatusCb = (status: string) => void;
+interface JobResult {
+	url: string;
+	compressionRatio: number | null;
+}
+
+const FAILURE_MESSAGE = 'Обработка не удалась';
+
+const isCancelled = (job: ServerJob): boolean => job.status === 'cancelled';
+
+function assertNotCancelled(job: ServerJob): void {
+	if (isCancelled(job)) throw new Error('Job cancelled');
+}
 
 class QueueService {
-	private isConverting = false;
+	private isProcessing = false;
 
 	processQueue(): void {
-		if (this.isConverting) return;
-		const nextJob = jobService.getNextQueuedJob();
-		if (!nextJob) return;
-		this.startConversion(nextJob);
+		if (this.isProcessing) return;
+		const job = jobService.getNextQueuedJob();
+		if (job) this.processJob(job);
 	}
 
-	cancelJob(jobId: string): boolean {
-		const job = jobService.getJob(jobId);
-		if (!job) return false;
-
-		console.log(`QueueService: Cancelling job ${jobId}, status: ${job.status}`);
-
+	cancelJob(job: ServerJob): boolean {
 		if (job.status === 'processing') {
-			jobService.updateJob(jobId, { status: 'cancelled' });
-			if (job.process) {
-				try {
-					job.process.kill('SIGKILL');
-				} catch (e) {
-					console.error('QueueService: Failed to kill process:', e);
-				}
-			}
+			job.status = 'cancelled';
+			job.process?.kill('SIGKILL');
 			return true;
 		}
 
 		if (job.status === 'queued') {
-			jobService.updateJob(jobId, { status: 'cancelled' });
+			job.status = 'cancelled';
 			safeUnlink(job.inputPath);
 			return true;
 		}
@@ -46,156 +44,95 @@ class QueueService {
 		return false;
 	}
 
-	private async startConversion(job: ExtendedJob): Promise<void> {
-		this.isConverting = true;
-		jobService.updateJob(job.id, { status: 'processing', startTime: Date.now() });
+	private async processJob(job: ServerJob): Promise<void> {
+		const { id, clientId, filename } = job;
+		const startTime = Date.now();
 
-		socketHandler.emitToClient(job.clientId, 'status_change', {
-			id: job.id,
-			status: 'processing',
-		});
-
-		const onProgress: ProgressCb = (progress) => {
-			if (job.status === 'cancelled') return;
-			jobService.updateJob(job.id, { progress });
-			socketHandler.emitToClient(job.clientId, 'progress', { id: job.id, progress });
-		};
-
-		const onStatus: StatusCb = (subStatus) => {
-			if (job.status === 'cancelled') return;
-			socketHandler.emitToClient(job.clientId, 'status_change', {
-				id: job.id,
-				status: 'processing',
-				subStatus,
-			});
-		};
+		this.isProcessing = true;
+		Object.assign(job, { status: 'processing', startTime });
+		socketHandler.emitToClient(clientId, 'status_change', { id, status: 'processing', startTime });
 
 		try {
-			let url: string;
-			let ratio: number | null;
+			const { url, compressionRatio } = await this.run(job);
+			job.url = url;
+			assertNotCancelled(job);
 
-			if (job.mode === 'transcription') {
-				[url, ratio] = await this.runTranscription(job, onProgress, onStatus);
-			} else if (job.mode === 'complex') {
-				[url, ratio] = await this.runComplexProcessing(job, onProgress, onStatus);
+			const duration = formatDuration(Date.now() - startTime);
+			Object.assign(job, { status: 'completed', progress: 100, compressionRatio, duration });
+			console.log(`Job ${id} completed in ${duration}`);
+			socketHandler.emitToClient(clientId, 'complete', { id, filename, url, compressionRatio, duration });
+		} catch (e) {
+			if (isCancelled(job)) {
+				console.log(`Job ${id} cancelled`);
 			} else {
-				[url, ratio] = await this.runFFmpeg(job, onProgress);
-			}
-
-			if (job.status === 'cancelled') return;
-
-			const endTime = Date.now();
-			const duration = job.startTime ? formatDuration(endTime - job.startTime) : null;
-			jobService.updateJob(job.id, {
-				status: 'completed',
-				progress: 100,
-				url,
-				compressionRatio: ratio ?? 0,
-				endTime,
-				duration: duration ?? undefined,
-			});
-
-			console.log(`Job completed. Ratio: ${ratio}% Duration: ${duration}`);
-			socketHandler.emitToClient(job.clientId, 'complete', {
-				id: job.id,
-				url,
-				compressionRatio: ratio,
-				duration,
-			});
-		} catch (e: unknown) {
-			const msg = e instanceof Error ? e.message : String(e);
-			if (job.status === 'cancelled' || msg === 'cancelled') {
-				jobService.updateJob(job.id, { status: 'cancelled' });
-				console.log('Job cancelled');
-			} else {
-				console.error(`Job ${job.id} failed:`, e);
-				jobService.updateJob(job.id, { status: 'error', error: 'Обработка не удалась' });
-				socketHandler.emitToClient(job.clientId, 'error', {
-					id: job.id,
-					message: 'Обработка не удалась',
-				});
+				console.error(`Job ${id} failed:`, e);
+				Object.assign(job, { status: 'error', error: FAILURE_MESSAGE });
+				socketHandler.emitToClient(clientId, 'error', { id, filename, message: FAILURE_MESSAGE });
 			}
 		} finally {
-			this.isConverting = false;
+			await safeUnlink(job.inputPath);
+			this.isProcessing = false;
 			this.processQueue();
 		}
 	}
 
-	private runFFmpeg(
-		job: ExtendedJob,
-		onProgress: ProgressCb,
-	): Promise<[string, number | null]> {
-		return new Promise((resolve, reject) => {
-			ffmpegService.convert(
-				job,
-				onProgress,
-				(url, ratio) => resolve([url, ratio]),
-				(type, msg) => reject(new Error(type === 'cancelled' ? 'cancelled' : msg)),
-			);
-		});
+	private run(job: ServerJob): Promise<JobResult> {
+		switch (job.mode) {
+			case 'transcription':
+				return this.runTranscription(job, job.inputPath);
+			case 'complex':
+				return this.runComplex(job);
+			case 'audio':
+				return this.runAudioExtraction(job);
+			default:
+				return this.runVideoConversion(job);
+		}
 	}
 
-	private runTranscription(
-		job: ExtendedJob,
-		onProgress: ProgressCb,
-		onStatus: StatusCb,
-	): Promise<[string, number | null]> {
-		return new Promise((resolve, reject) => {
-			transcriptionService.transcribe(
-				job,
-				onProgress,
-				(url, ratio) => resolve([url, ratio]),
-				(type, msg) => reject(new Error(type === 'cancelled' ? 'cancelled' : msg)),
-				onStatus,
-			);
-		});
+	private async runVideoConversion(job: ServerJob): Promise<JobResult> {
+		const originalSize = Bun.file(job.inputPath).size;
+		const url = await ffmpegService.convert(job, job.inputPath, 'mp4', this.progressReporter(job));
+		const newSize = Bun.file(outputUrlToPath(url)).size;
+		const compressionRatio = originalSize > 0 ? Math.round((1 - newSize / originalSize) * 100) : null;
+		return { url, compressionRatio };
 	}
 
-	private async runComplexProcessing(
-		job: ExtendedJob,
-		onProgress: ProgressCb,
-		onStatus: StatusCb,
-	): Promise<[string, number | null]> {
-		console.log(`Starting complex processing for job ${job.id}`);
+	private async runAudioExtraction(job: ServerJob): Promise<JobResult> {
+		const url = await ffmpegService.convert(job, job.inputPath, 'mp3', this.progressReporter(job));
+		return { url, compressionRatio: null };
+	}
 
-		// Step 1: video → MP4
-		onStatus('converting_to_mp4');
-		const [mp4Url] = await this.runFFmpeg(job, onProgress);
-		if (job.status === 'cancelled') throw new Error('cancelled');
+	private async runTranscription(job: ServerJob, inputPath: string): Promise<JobResult> {
+		const url = await transcriptionService.transcribe(job, inputPath, this.progressReporter(job));
+		return { url, compressionRatio: null };
+	}
 
-		console.log(`Complex step 1/3 complete: MP4 at ${mp4Url}`);
-		jobService.updateJob(job.id, { mp4Url, progress: 0 });
-		socketHandler.emitToClient(job.clientId, 'complex_progress', { id: job.id, stage: 'mp4', url: mp4Url });
-		socketHandler.emitToClient(job.clientId, 'progress', { id: job.id, progress: 0 });
+	private async runComplex(job: ServerJob): Promise<JobResult> {
+		const onProgress = this.progressReporter(job);
 
-		// Step 2: MP4 → MP3
-		onStatus('extracting_audio');
-		const mp4Path = path.resolve('.' + mp4Url);
-		if (!(await Bun.file(mp4Path).exists())) {
-			throw new Error('MP4 file not found after conversion');
-		}
-		job.inputPath = mp4Path;
-		job.originalSize = Bun.file(mp4Path).size;
+		job.mp4Url = await ffmpegService.convert(job, job.inputPath, 'mp4', onProgress);
+		this.finishStage(job, 'mp4', job.mp4Url);
 
-		const [mp3Url] = await this.runFFmpeg(job, onProgress);
-		if (job.status === 'cancelled') throw new Error('cancelled');
+		job.mp3Url = await ffmpegService.convert(job, outputUrlToPath(job.mp4Url), 'mp3', onProgress);
+		this.finishStage(job, 'mp3', job.mp3Url);
 
-		console.log(`Complex step 2/3 complete: MP3 at ${mp3Url}`);
-		jobService.updateJob(job.id, { mp3Url, progress: 0 });
-		socketHandler.emitToClient(job.clientId, 'complex_progress', { id: job.id, stage: 'mp3', url: mp3Url });
-		socketHandler.emitToClient(job.clientId, 'progress', { id: job.id, progress: 0 });
+		return this.runTranscription(job, outputUrlToPath(job.mp3Url));
+	}
 
-		// Step 3: MP3 → transcription
-		onStatus('transcribing_audio');
-		const mp3Path = path.resolve('.' + mp3Url);
-		job.inputPath = mp3Path;
-		if (await Bun.file(mp3Path).exists()) {
-			job.originalSize = Bun.file(mp3Path).size;
-		}
+	private finishStage(job: ServerJob, stage: 'mp4' | 'mp3', url: string): void {
+		assertNotCancelled(job);
+		socketHandler.emitToClient(job.clientId, 'complex_progress', { id: job.id, stage, url });
+		this.reportProgress(job, 0);
+	}
 
-		const result = await this.runTranscription(job, onProgress, onStatus);
-		console.log('Complex step 3/3 complete: transcription done');
-		return result;
+	private reportProgress(job: ServerJob, progress: number): void {
+		if (isCancelled(job)) return;
+		job.progress = progress;
+		socketHandler.emitToClient(job.clientId, 'progress', { id: job.id, progress });
+	}
+
+	private progressReporter(job: ServerJob) {
+		return (progress: number) => this.reportProgress(job, progress);
 	}
 }
 

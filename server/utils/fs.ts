@@ -1,7 +1,11 @@
+import path from 'path';
 import { unlink } from 'node:fs/promises';
+import config from '../config.ts';
 
-export async function safeUnlink(filePath: string | undefined | null): Promise<void> {
-	if (!filePath) return;
+const OUTPUT_DIR = path.resolve(config.dirs.output);
+export const OUTPUT_URL_PREFIX = '/output';
+
+export async function safeUnlink(filePath: string): Promise<void> {
 	try {
 		await unlink(filePath);
 	} catch {
@@ -9,11 +13,15 @@ export async function safeUnlink(filePath: string | undefined | null): Promise<v
 	}
 }
 
-export function formatDuration(ms: number): string {
-	const totalSeconds = Math.floor(ms / 1000);
-	const hours = Math.floor(totalSeconds / 3600);
-	const minutes = Math.floor((totalSeconds % 3600) / 60);
-	const seconds = totalSeconds % 60;
-	const pad = (n: number) => n.toString().padStart(2, '0');
-	return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+export function outputPath(fileName: string): string {
+	return path.join(OUTPUT_DIR, fileName);
+}
+
+export function outputUrl(filePath: string): string {
+	return `${OUTPUT_URL_PREFIX}/${path.basename(filePath)}`;
+}
+
+// Only the basename is used, so client-supplied URLs cannot escape the output directory.
+export function outputUrlToPath(url: string): string {
+	return outputPath(path.basename(url));
 }

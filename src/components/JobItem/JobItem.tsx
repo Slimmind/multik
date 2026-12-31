@@ -1,10 +1,10 @@
-import React, { useState } from 'react'
+import React from 'react'
 import { Job } from '../../types'
 import { t } from '../../locales/i18n'
 import { useJobActionsContext } from '../../context/JobActionsContext'
 import { useJobTimer } from './useJobTimer'
 import { TranscriptionResultPanel } from './TranscriptionResultPanel'
-import { getStatusText, getComplexStage } from '../../utils/jobStatus'
+import { getStatusText, getComplexStageText } from '../../utils/jobStatus'
 import './job-item.styles.css'
 
 interface JobItemProps {
@@ -12,39 +12,9 @@ interface JobItemProps {
 }
 
 const JobItemInner = ({ job }: JobItemProps) => {
-  const { onCancel, onDelete, onRetry, onTranscribe, onCorrect } = useJobActionsContext()
-  const [transcriptionChecked, setTranscriptionChecked] = useState(false)
-  const [isCopying, setIsCopying] = useState(false)
-  const [isAiProcessing, setIsAiProcessing] = useState(false)
-  const [aiSuccess, setAiSuccess] = useState(false)
-  const [aiError, setAiError] = useState(false)
+  const { onCancel, onDelete, onRetry } = useJobActionsContext()
   const displayDuration = useJobTimer(job)
 
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(job.transcriptionText || '')
-      setIsCopying(true)
-      setTimeout(() => setIsCopying(false), 1500)
-    } catch (e) {
-      console.error('Copy failed', e)
-    }
-  }
-
-  const handleAiCorrection = async () => {
-    if (!job.transcriptionText || isAiProcessing) return
-    setIsAiProcessing(true)
-    const result = await onCorrect(job.id, job.transcriptionText)
-    setIsAiProcessing(false)
-    if (result.success) {
-      setAiSuccess(true)
-      setTimeout(() => setAiSuccess(false), 1500)
-    } else {
-      setAiError(true)
-      setTimeout(() => setAiError(false), 1500)
-    }
-  }
-
-  const complexStage = getComplexStage(job)
   const showTranscription =
     job.status === 'completed' &&
     (job.mode === 'transcription' || (job.mode === 'complex' && job.transcriptionText))
@@ -71,8 +41,8 @@ const JobItemInner = ({ job }: JobItemProps) => {
                 {job.filename}
               </span>
 
-              {job.mode === 'complex' && job.status === 'processing' && complexStage && (
-                <span className='complex-stage-badge'>{complexStage.text}</span>
+              {job.mode === 'complex' && job.status === 'processing' && (
+                <span className='complex-stage-badge'>{getComplexStageText(job)}</span>
               )}
 
               {(job.status === 'completed' || job.status === 'error') && (
@@ -134,25 +104,10 @@ const JobItemInner = ({ job }: JobItemProps) => {
                   {t('app.actions.cancel')}
                 </button>
               )}
-              {job.status === 'error' && (
+              {job.status === 'error' && job.file && (
                 <button className='retry-btn' onClick={() => onRetry(job.id)}>
                   {t('app.actions.retry')}
                 </button>
-              )}
-
-              {job.status === 'completed' && job.mode === 'audio' && job.url && (
-                <div className='transcription-checkbox'>
-                  <input
-                    type='checkbox'
-                    id={`transcribe-${job.id}`}
-                    checked={transcriptionChecked}
-                    onChange={(e) => {
-                      setTranscriptionChecked(e.target.checked)
-                      if (e.target.checked && job.url) onTranscribe(job.id, job.url)
-                    }}
-                  />
-                  <label htmlFor={`transcribe-${job.id}`}>{t('app.actions.transcribe')}</label>
-                </div>
               )}
 
               {(job.status === 'completed' || job.status === 'processing') && (
@@ -168,29 +123,11 @@ const JobItemInner = ({ job }: JobItemProps) => {
         </header>
 
         {showTranscription && (
-          <TranscriptionResultPanel
-            text={job.transcriptionText}
-            onCopy={handleCopy}
-            isCopying={isCopying}
-            isAiProcessing={isAiProcessing}
-            aiSuccess={aiSuccess}
-            aiError={aiError}
-            onAiCorrect={handleAiCorrection}
-          />
+          <TranscriptionResultPanel jobId={job.id} text={job.transcriptionText} />
         )}
       </div>
     </li>
   )
 }
 
-export const JobItem = React.memo(JobItemInner, (prev, next) =>
-  prev.job.status === next.job.status &&
-  prev.job.progress === next.job.progress &&
-  prev.job.transcriptionText === next.job.transcriptionText &&
-  prev.job.thumbnail === next.job.thumbnail &&
-  prev.job.url === next.job.url &&
-  prev.job.mp4Url === next.job.mp4Url &&
-  prev.job.mp3Url === next.job.mp3Url
-)
-
-export default JobItem
+export const JobItem = React.memo(JobItemInner)

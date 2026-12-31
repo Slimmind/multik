@@ -1,38 +1,29 @@
 import type { Server } from 'socket.io';
+import type { ServerEvents } from '../../src/types.ts';
+import jobService from '../services/JobService.ts';
 
 class SocketHandler {
-  private io: Server | null;
-  private clients: Map<string, string>;
+	private io: Server | null = null;
 
-  constructor() {
-    this.io = null;
-    this.clients = new Map();
-  }
+	init(io: Server): void {
+		this.io = io;
+		io.on('connection', (socket) => {
+			const clientId = socket.handshake.query.clientId;
+			if (typeof clientId !== 'string') return;
 
-  init(io: Server): void {
-    this.io = io;
-    this.io.on('connection', (socket) => {
-      const clientId = socket.handshake.query.clientId as string | undefined;
-      if (clientId) {
-        this.clients.set(clientId, socket.id);
-        console.log(`Client connected: ${clientId} -> ${socket.id}`);
-      }
+			// A room rather than a single socket: a duplicated tab has the same clientId
+			socket.join(clientId);
+			const jobs: ServerEvents['jobs'] = jobService.getClientJobs(clientId);
+			socket.emit('jobs', jobs);
+			console.log(`Client connected: ${clientId} -> ${socket.id}`);
 
-      socket.on('disconnect', (reason) => {
-        if (clientId && this.clients.get(clientId) === socket.id) {
-          this.clients.delete(clientId);
-          console.log(`Client disconnected: ${clientId} (${reason})`);
-        }
-      });
-    });
-  }
+			socket.on('disconnect', (reason) => console.log(`Client disconnected: ${clientId} (${reason})`));
+		});
+	}
 
-  emitToClient(clientId: string, event: string, data: Record<string, unknown>): void {
-    const socketId = this.clients.get(clientId);
-    if (socketId && this.io) {
-      this.io.to(socketId).emit(event, data);
-    }
-  }
+	emitToClient<E extends keyof ServerEvents>(clientId: string, event: E, data: ServerEvents[E]): void {
+		this.io?.to(clientId).emit(event, data);
+	}
 }
 
 export default new SocketHandler();

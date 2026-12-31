@@ -1,262 +1,120 @@
 import path from 'path';
 import config from '../config.ts';
-import type { ExtendedJob } from './JobService.ts';
-import { safeUnlink } from '../utils/fs.ts';
+import type { EncodingMode } from '../../src/types.ts';
+import type { ServerJob } from './JobService.ts';
+import { outputPath, outputUrl, safeUnlink } from '../utils/fs.ts';
+import { readLines } from '../utils/stream.ts';
 
-type ThumbnailCallback = (error: Error | null, url?: string) => void;
-type ProgressCallback = (progress: number) => void;
-type CompleteCallback = (url: string, ratio: number | null) => void;
-type ErrorCallback = (type: string, message?: string) => void;
+export type OutputFormat = 'mp4' | 'mp3';
 
-class FFmpegService {
-	private timeToSeconds(timeStr: string): number {
-		const [h, m, s] = timeStr.split(':').map(parseFloat);
-		return h * 3600 + m * 60 + s;
+const MAX_LOG_LINES = 50;
+const AUDIO_ARGS = ['-vn', '-c:a', 'libmp3lame', '-b:a', '192k'];
+
+export function timeToSeconds(time: string): number {
+	const [h, m, s] = time.split(':').map(parseFloat);
+	return h * 3600 + m * 60 + s;
+}
+
+function videoArgs(encodingMode: EncodingMode): string[] {
+	const { threads, videoPreset, hwVideoBitrate } = config.ffmpeg;
+
+	if (encodingMode === 'software') {
+		return [
+			'-c:v', 'libx264',
+			'-preset', videoPreset,
+			'-threads', String(threads),
+			'-x264-params', `threads=${threads}`,
+			'-c:a', 'aac',
+		];
 	}
 
-	async generateThumbnail(
-		job: ExtendedJob,
-		callback: ThumbnailCallback,
-	): Promise<void> {
-		const thumbnailName = `thumb-${job.id}.jpg`;
-		const outputDir = path.resolve('output');
-		const thumbnailPath = path.join(outputDir, thumbnailName);
-		const inputPath = path.resolve(job.inputPath);
+	return [
+		'-vf',
+		'fps=30,scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,unsharp=lx=5:ly=5:la=0.8,format=yuv420p',
+		'-c:v', 'h264_v4l2m2m',
+		'-b:v', hwVideoBitrate,
+		'-g', '30',
+		'-c:a', 'aac',
+	];
+}
 
-		console.log(
-			`Generating thumbnail. Input: ${inputPath}, Output: ${thumbnailPath}`,
+class FFmpegService {
+	async generateThumbnail(job: ServerJob): Promise<string> {
+		const thumbnailPath = outputPath(`thumb-${job.id}.jpg`);
+		const proc = Bun.spawn(
+			[
+				'ffmpeg',
+				'-ss', '00:00:00.500',
+				'-i', job.inputPath,
+				'-vframes', '1',
+				'-vf', `scale=${config.ffmpeg.thumbnailWidth}:-1`,
+				'-q:v', '2',
+				'-y', thumbnailPath,
+			],
+			{ stdout: 'ignore', stderr: 'pipe' },
 		);
 
-		const cmd = [
-			'ffmpeg',
-			'-ss',
-			'00:00:00.500',
-			'-i',
-			inputPath,
-			'-vframes',
-			'1',
-			'-vf',
-			`scale=${config.ffmpeg.thumbnailWidth}:-1`,
-			'-q:v',
-			'2',
-			'-y',
-			thumbnailPath,
-		];
+		const [stderr, exitCode] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
+		if (exitCode !== 0) throw new Error(stderr);
+		// ffmpeg exits with 0 without writing a frame when the video is shorter than the seek offset
+		if (!(await Bun.file(thumbnailPath).exists())) throw new Error('Thumbnail file was not created');
 
-		try {
-			const proc = Bun.spawn(cmd, {
-				stderr: 'pipe',
-			});
-
-			const stderr = await new Response(proc.stderr).text();
-			await proc.exited;
-
-			if (proc.exitCode === 0) {
-				if (await Bun.file(thumbnailPath).exists()) {
-					const url = `/output/${thumbnailName}`;
-					console.log(`[FFmpeg] Thumbnail generated: ${url}`);
-					callback(null, url);
-				} else {
-					console.error(
-						`[FFmpeg] Thumbnail file not found after success exit: ${thumbnailPath}`,
-					);
-					callback(new Error('Thumbnail file creation failed'));
-				}
-			} else {
-				console.error(
-					`[FFmpeg] Thumbnail failed (Code ${proc.exitCode}). Command: ${cmd.join(' ')}`,
-				);
-				console.error(`[FFmpeg] Stderr: ${stderr}`);
-				callback(new Error(stderr));
-			}
-		} catch (e: any) {
-			console.error('[FFmpeg] Thumbnail spawn error:', e);
-			callback(e);
-		}
+		return outputUrl(thumbnailPath);
 	}
 
 	async convert(
-		job: ExtendedJob,
-		onProgress: ProgressCallback,
-		onComplete: CompleteCallback,
-		onError: ErrorCallback,
-	): Promise<void> {
-		const originalName = path.parse(job.filename).name;
-		const isComplex = job.mode === 'complex';
-		// For complex mode, check if we already have mp4Url (meaning step 1 is done)
-		// If mp4Url exists but mp3Url doesn't, we're extracting audio
-		const isAudio =
-			job.mode === 'audio' || (isComplex && job.mp4Url && !job.mp3Url);
-		const extension = isAudio ? '.mp3' : '.mp4';
-		const outputFile = path.join('output', `${originalName}${extension}`);
+		job: ServerJob,
+		inputPath: string,
+		format: OutputFormat,
+		onProgress: (progress: number) => void,
+	): Promise<string> {
+		const resultPath = outputPath(`${path.parse(job.filename).name}.${format}`);
+		console.log(`[FFmpeg] Job ${job.id}: ${inputPath} -> ${resultPath}`);
 
-		console.log(
-			`Starting conversion for job ${job.id}, file: ${job.inputPath}, mode: ${job.mode}, isAudio: ${isAudio}`,
+		const proc = Bun.spawn(
+			[
+				'ffmpeg',
+				'-threads', String(config.ffmpeg.threads),
+				'-i', inputPath,
+				...(format === 'mp3' ? AUDIO_ARGS : videoArgs(job.encodingMode)),
+				'-y', resultPath,
+			],
+			{ stdout: 'ignore', stderr: 'pipe' },
 		);
+		job.process = proc;
 
-		const ffmpegArgs = [
-			'-threads',
-			String(config.ffmpeg.threads),
-			'-i',
-			job.inputPath,
-		];
+		const log: string[] = [];
+		let duration = 0;
+		let lastProgress = -1;
 
-		if (isAudio) {
-			ffmpegArgs.push('-vn', '-c:a', 'libmp3lame', '-b:a', '192k');
-		} else {
-			if (job.encodingMode === 'software') {
-				ffmpegArgs.push(
-					'-c:v',
-					'libx264',
-					'-preset',
-					config.ffmpeg.videoPreset,
-					'-threads',
-					String(config.ffmpeg.threads),
-					'-x264-params',
-					`threads=${config.ffmpeg.threads}`,
-					'-c:a',
-					'aac',
-				);
-			} else {
-				ffmpegArgs.push(
-					'-vf',
-					'fps=30,scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,unsharp=lx=5:ly=5:la=0.8,format=yuv420p',
-					'-c:v',
-					'h264_v4l2m2m',
-					'-b:v',
-					config.ffmpeg.hwVideoBitrate,
-					'-g',
-					'30',
-					'-c:a',
-					'aac',
-				);
+		for await (const line of readLines(proc.stderr)) {
+			log.push(line);
+			if (log.length > MAX_LOG_LINES) log.shift();
+
+			if (!duration) {
+				const match = line.match(/Duration:\s*(\d+:\d+:\d+(?:\.\d+)?)/);
+				if (match) duration = timeToSeconds(match[1]);
+				continue;
+			}
+
+			const match = line.match(/time=\s*(\d+:\d+:\d+(?:\.\d+)?)/);
+			if (!match) continue;
+			const progress = Math.min(99, Math.floor((timeToSeconds(match[1]) / duration) * 100));
+			if (progress > lastProgress) {
+				lastProgress = progress;
+				onProgress(progress);
 			}
 		}
 
-		ffmpegArgs.push('-y', outputFile);
+		const exitCode = await proc.exited;
+		job.process = null;
 
-		const cmd = ['ffmpeg', ...ffmpegArgs];
-
-		try {
-			const proc = Bun.spawn(cmd, {
-				stderr: 'pipe',
-			});
-
-			job.process = proc;
-
-			let duration: number | null = null;
-			let lastProgress = -1;
-			let stderrLog: string[] = [];
-			const MAX_LOG_LINES = 50;
-
-			const reader = proc.stderr.getReader();
-			const decoder = new TextDecoder();
-			let buffer = '';
-
-			const processOutput = async () => {
-				try {
-					while (true) {
-						const { done, value } = await reader.read();
-						if (done) break;
-
-						buffer += decoder.decode(value, { stream: true });
-
-						while (true) {
-							const nIndex = buffer.indexOf('\n');
-							const rIndex = buffer.indexOf('\r');
-
-							if (nIndex === -1 && rIndex === -1) break;
-
-							let splitIndex;
-							if (nIndex !== -1 && rIndex !== -1) {
-								splitIndex = Math.min(nIndex, rIndex);
-							} else {
-								splitIndex = nIndex !== -1 ? nIndex : rIndex;
-							}
-
-							const line = buffer.slice(0, splitIndex).trim();
-
-							let nextStart = splitIndex + 1;
-							if (buffer[splitIndex] === '\r' && buffer[nextStart] === '\n') {
-								nextStart++;
-							}
-
-							buffer = buffer.slice(nextStart);
-
-							if (!line) continue;
-
-							if (stderrLog.length > MAX_LOG_LINES) {
-								stderrLog.shift();
-							}
-							stderrLog.push(line);
-
-							if (duration === null) {
-								const durMatch = line.match(
-									/Duration:\s*(\d+:\d+:\d+(?:\.\d+)?)/,
-								);
-								if (durMatch) {
-									duration = this.timeToSeconds(durMatch[1]);
-								}
-							}
-
-							if (duration) {
-								const timeMatch = line.match(/time=\s*(\d+:\d+:\d+(?:\.\d+)?)/);
-								if (timeMatch) {
-									const currentTime = this.timeToSeconds(timeMatch[1]);
-									const progress = Math.min(
-										99,
-										Math.floor((currentTime / duration) * 100),
-									);
-
-									if (progress > lastProgress) {
-										lastProgress = progress;
-										onProgress(progress);
-									}
-								}
-							}
-						}
-					}
-				} catch (e) {
-					console.error('[FFmpeg] Error reading stderr stream:', e);
-				}
-			};
-
-			processOutput();
-
-			const exitCode = await proc.exited;
-			job.process = null;
-
-			if (job.mode !== 'complex') {
-				await safeUnlink(job.inputPath);
-			}
-
-			if (proc.signalCode === 'SIGKILL' || proc.signalCode === 'SIGTERM') {
-				await safeUnlink(outputFile);
-				onError('cancelled');
-			} else if (exitCode === 0) {
-				const url = `/output/${path.basename(outputFile)}`;
-				let ratio: number | null = 0;
-				try {
-					if (job.mode !== 'audio') {
-						const newSize = Bun.file(outputFile).size;
-						if (job.originalSize > 0) {
-							ratio = Math.round((1 - newSize / job.originalSize) * 100);
-						}
-					} else {
-						ratio = null;
-					}
-				} catch (e) {
-					console.error('Error calculating ratio:', e);
-				}
-				onComplete(url, ratio);
-			} else {
-				console.error('FFmpeg error:\n', stderrLog.join('\n'));
-				onError('failed', stderrLog.join('\n'));
-			}
-		} catch (e: any) {
-			console.error(`[FFmpeg] Spawn error for job ${job.id}:`, e);
-			onError('failed', e.message);
+		if (exitCode !== 0) {
+			await safeUnlink(resultPath);
+			throw new Error(`ffmpeg failed:\n${log.join('\n')}`);
 		}
+
+		return outputUrl(resultPath);
 	}
 }
 

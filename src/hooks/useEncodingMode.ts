@@ -1,25 +1,28 @@
 import { useState, useEffect } from 'react'
 import { EncodingMode } from '../types'
+import { API } from '../constants/routes'
 import { STORAGE_KEYS } from '../constants/storage'
 
-export function useEncodingMode(isRPi: boolean, systemInfoLoaded: boolean) {
+export function useEncodingMode() {
+  const [isRPi, setIsRPi] = useState(false)
   const [encodingMode, setEncodingModeState] = useState<EncodingMode>('software')
 
   useEffect(() => {
-    if (!systemInfoLoaded) return
-
-    if (isRPi) {
-      const saved = localStorage.getItem(STORAGE_KEYS.ENCODING_MODE) as EncodingMode
-      setEncodingModeState(saved === 'hardware' ? 'hardware' : 'software')
-    } else {
-      setEncodingModeState('software')
-    }
-  }, [isRPi, systemInfoLoaded])
+    fetch(API.SYSTEM_INFO)
+      .then(res => res.json())
+      .then((data: { isRPi: boolean }) => {
+        setIsRPi(data.isRPi)
+        if (data.isRPi && localStorage.getItem(STORAGE_KEYS.ENCODING_MODE) === 'hardware') {
+          setEncodingModeState('hardware')
+        }
+      })
+      .catch(err => console.error('Failed to fetch system info:', err))
+  }, [])
 
   const setEncodingMode = (mode: EncodingMode) => {
     setEncodingModeState(mode)
     localStorage.setItem(STORAGE_KEYS.ENCODING_MODE, mode)
   }
 
-  return { encodingMode, setEncodingMode }
+  return { isRPi, encodingMode, setEncodingMode }
 }

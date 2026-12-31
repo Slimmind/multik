@@ -1,66 +1,45 @@
 import fs from 'fs';
 import path from 'path';
 
-// Generate version file from package.json
-const packageJson = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-const versionContent = `// This file is auto-generated during build
-export const VERSION = '${packageJson.version}';
-`;
-fs.writeFileSync('src/version.ts', versionContent);
+const DIST_DIR = 'dist';
 
-// Clean dist directory
-if (fs.existsSync('dist')) {
-  fs.rmSync('dist', { recursive: true, force: true });
-}
-fs.mkdirSync('dist');
-
-// Copy public assets
-const assets = [{ src: 'public/favicon.svg', dest: 'favicon.svg' }];
-assets.forEach(asset => {
-    if (fs.existsSync(asset.src)) {
-        fs.copyFileSync(asset.src, path.join('dist', asset.dest));
-    }
-});
-
-const build = await Bun.build({
-  entrypoints: ['./src/main.tsx'],
-  outdir: './dist',
-  minify: true,
-  target: 'browser',
-  naming: {
-      entry: '[dir]/[name].[ext]',
-      chunk: '[dir]/[name]-[hash].[ext]',
-      asset: '[dir]/[name]-[hash].[ext]', // Bun handles imported CSS as assets
-  },
-  plugins: [], // Add plugins if needed
-});
-
-if (!build.success) {
-  console.error("Build failed");
-  for (const message of build.logs) {
-    console.error(message);
-  }
-  process.exit(1);
+export function writeVersionFile(): void {
+	const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+	fs.writeFileSync(
+		'src/version.ts',
+		`// This file is auto-generated during build\nexport const VERSION = '${version}';\n`,
+	);
 }
 
-// Process index.html
-let html = fs.readFileSync('index.html', 'utf8');
+export async function buildClient({ minify }: { minify: boolean }): Promise<void> {
+	fs.mkdirSync(DIST_DIR, { recursive: true });
+	fs.copyFileSync('public/favicon.svg', path.join(DIST_DIR, 'favicon.svg'));
 
-// Replace standard Vite script with built script
-// Note: Bun output for main.tsx will likely be main.js and main.css (if css imported)
-html = html.replace(
-    '<script type="module" src="/src/main.tsx"></script>',
-    `<script type="module" src="/main.js"></script>`
-);
+	const build = await Bun.build({
+		entrypoints: ['./src/main.tsx'],
+		outdir: DIST_DIR,
+		minify,
+		target: 'browser',
+		naming: {
+			entry: '[dir]/[name].[ext]',
+			chunk: '[dir]/[name]-[hash].[ext]',
+			asset: '[dir]/[name]-[hash].[ext]',
+		},
+	});
+	if (!build.success) throw new AggregateError(build.logs, 'Build failed');
 
-// Inject CSS if strict output
-const cssFile = build.outputs.find(out => out.path.endsWith('.css'));
-if (cssFile) {
-    // Bun returns absolute path in build.outputs
-    const cssFileName = path.basename(cssFile.path);
-    html = html.replace('</head>', `<link rel="stylesheet" href="/${cssFileName}">\n</head>`);
+	let html = fs.readFileSync('index.html', 'utf8').replace('/src/main.tsx', '/main.js');
+	const cssFile = build.outputs.find((output) => output.path.endsWith('.css'));
+	if (cssFile) {
+		const href = `/${path.basename(cssFile.path)}`;
+		html = html.replace('</head>', `<link rel="stylesheet" href="${href}">\n</head>`);
+	}
+	fs.writeFileSync(path.join(DIST_DIR, 'index.html'), html);
 }
 
-fs.writeFileSync('dist/index.html', html);
-
-console.log("Build successful!");
+if (import.meta.main) {
+	fs.rmSync(DIST_DIR, { recursive: true, force: true });
+	writeVersionFile();
+	await buildClient({ minify: true });
+	console.log('Build successful!');
+}

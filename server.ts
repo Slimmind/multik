@@ -7,6 +7,7 @@ import socketHandler from './server/socket/SocketHandler.ts';
 import apiRoutes from './server/routes/api.ts';
 import { Server } from 'socket.io';
 import config from './server/config.ts';
+import { OUTPUT_URL_PREFIX } from './server/utils/fs.ts';
 
 const app = express();
 const server = http.createServer(app);
@@ -26,7 +27,7 @@ await mkdir(config.dirs.uploads, { recursive: true });
 
 // Middleware
 app.use(express.static(config.dirs.dist));
-app.use('/output', express.static(path.resolve(config.dirs.output)));
+app.use(OUTPUT_URL_PREFIX, express.static(path.resolve(config.dirs.output)));
 
 // Routes
 app.use('/', apiRoutes);

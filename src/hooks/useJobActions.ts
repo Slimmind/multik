@@ -2,142 +2,88 @@ import { useCallback } from 'react'
 import { Job, JobMode, EncodingMode } from '../types'
 import { t } from '../locales/i18n'
 import { API } from '../constants/routes'
+import { createId } from '../utils/id'
 
 interface UseJobActionsProps {
-  jobs: Job[];
-  setJobs: React.Dispatch<React.SetStateAction<Job[]>>;
-  updateJob: (id: string, updates: Partial<Job>) => void;
-  clientId: string | null;
-  cancelUpload: (id: string) => boolean;
-  retryUpload: (job: Job) => void;
-  setMode: (mode: JobMode) => void;
+  jobs: Job[]
+  addJobs: (jobs: Job[]) => void
+  updateJob: (id: string, updates: Partial<Job>) => void
+  removeJob: (id: string) => void
+  enqueueUploads: (jobs: Job[]) => void
+  cancelUpload: (id: string) => boolean
+}
+
+async function postJson(url: string, body: Record<string, unknown>): Promise<Response> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) throw new Error(`${url} responded with ${res.status}`)
+  return res
 }
 
 export const useJobActions = ({
   jobs,
-  setJobs,
+  addJobs,
   updateJob,
-  clientId,
+  removeJob,
+  enqueueUploads,
   cancelUpload,
-  retryUpload,
-  setMode
 }: UseJobActionsProps) => {
-
-  const handleFilesSelected = useCallback((
-    files: File[],
-    mode: JobMode,
-    encodingMode: EncodingMode,
-    addToQueue: (jobs: Job[]) => void,
-  ) => {
-    const newJobs: Job[] = Array.from(files).map(file => ({
-      id: `job-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`,
+  const handleFilesSelected = useCallback((files: File[], mode: JobMode, encodingMode: EncodingMode) => {
+    const newJobs = files.map((file): Job => ({
+      id: createId('job'),
       file,
       filename: file.name,
       mode,
       encodingMode,
       status: 'pending',
       progress: 0,
-      size: file.size,
     }))
-    setJobs(prev => [...newJobs, ...prev])
-    addToQueue(newJobs)
-  }, [setJobs])
+    addJobs(newJobs)
+    enqueueUploads(newJobs)
+  }, [addJobs, enqueueUploads])
 
-  const handleCancel = useCallback(async (id: string) => {
-    if (cancelUpload(id)) {
-      updateJob(id, { status: 'error', error: t('app.status.cancelled') })
-      return
-    }
+  const onCancel = useCallback(async (id: string) => {
     try {
-      await fetch(API.CANCEL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobId: id }),
-      })
+      if (!cancelUpload(id)) await postJson(API.CANCEL, { jobId: id })
       updateJob(id, { status: 'error', error: t('app.status.cancelled') })
     } catch (e) {
-      console.error(e)
+      console.error('Failed to cancel job:', e)
     }
   }, [cancelUpload, updateJob])
 
-  const handleDelete = useCallback(async (id: string) => {
-    setJobs(prev => prev.filter(j => j.id !== id))
+  const onDelete = useCallback(async (id: string) => {
+    removeJob(id)
     try {
-      await fetch(API.DELETE, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobId: id }),
-      })
+      await postJson(API.DELETE, { jobId: id })
     } catch (e) {
-      console.error(e)
+      console.error('Failed to delete job:', e)
     }
-  }, [setJobs])
+  }, [removeJob])
 
-  const handleRetry = useCallback((id: string) => {
+  const onRetry = useCallback((id: string) => {
     const job = jobs.find(j => j.id === id)
-    if (!job || !job.file) {
+    if (!job?.file) {
       console.warn('No file available for retry:', id)
       return
     }
-    updateJob(id, { status: 'pending', error: null, progress: 0 })
-    retryUpload(job)
-  }, [jobs, updateJob, retryUpload])
+    updateJob(id, { status: 'pending', error: null, progress: 0, mp4Url: undefined, mp3Url: undefined })
+    enqueueUploads([job])
+  }, [jobs, updateJob, enqueueUploads])
 
-  const handleTranscribe = useCallback(async (id: string, audioUrl: string) => {
-    const sourceJob = jobs.find(j => j.id === id)
-    const newId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`
-
-    const newJob: Job = {
-      id: newId,
-      filename: sourceJob ? sourceJob.filename.replace(/\.[^/.]+$/, '.txt') : 'transcription.txt',
-      mode: 'transcription',
-      status: 'pending',
-      progress: 0,
-      sourceAudioUrl: audioUrl,
-      thumbnail: null,
-    }
-
-    setJobs(prev => [newJob, ...prev])
-    setMode('transcription')
-
+  const onCorrect = useCallback(async (id: string, text: string): Promise<boolean> => {
     try {
-      const res = await fetch(API.TRANSCRIBE, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobId: newId, audioUrl, clientId }),
-      })
-      if (!res.ok) throw new Error('API Error')
+      const res = await postJson(API.CORRECT, { jobId: id, text })
+      const { correctedText } = await res.json() as { correctedText: string }
+      updateJob(id, { transcriptionText: correctedText })
+      return true
     } catch (e) {
-      updateJob(newId, { status: 'error', error: t('app.errors.api_fail') })
-    }
-  }, [jobs, setJobs, updateJob, clientId, setMode])
-
-  const handleCorrect = useCallback(async (
-    id: string,
-    text: string,
-  ): Promise<{ success: boolean; text?: string }> => {
-    try {
-      const res = await fetch(API.CORRECT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
-      })
-      if (!res.ok) return { success: false }
-      const data = await res.json() as { correctedText: string }
-      updateJob(id, { transcriptionText: data.correctedText })
-      return { success: true, text: data.correctedText }
-    } catch (e) {
-      console.error('handleCorrect error:', e)
-      return { success: false }
+      console.error('Failed to correct text:', e)
+      return false
     }
   }, [updateJob])
 
-  return {
-    handleFilesSelected,
-    handleCancel,
-    handleDelete,
-    handleRetry,
-    handleTranscribe,
-    handleCorrect,
-  }
+  return { handleFilesSelected, onCancel, onDelete, onRetry, onCorrect }
 }

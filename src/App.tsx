@@ -1,61 +1,59 @@
-import React, { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Header from './components/header';
-import useSocket from './hooks/useSocket';
-import useUploadQueue from './hooks/useUploadQueue';
-import useInit from './hooks/useInit';
-import { JobMode } from './types';
+import Sidebar from './components/Sidebar';
 import ModeSelector from './components/ModeSelector';
 import UploadZone from './components/UploadZone';
 import { EncodingToggle } from './components/EncodingToggle/EncodingToggle';
 import JobList from './components/JobList';
+import Footer from './components/footer';
+import { JobActionsProvider } from './context/JobActionsContext';
+import useSocket from './hooks/useSocket';
+import useUploadQueue from './hooks/useUploadQueue';
+import { useTheme } from './hooks/useTheme';
 import { useJobs } from './hooks/useJobs';
 import { useJobActions } from './hooks/useJobActions';
 import { useEncodingMode } from './hooks/useEncodingMode';
-import { Footer } from './components/footer/Footer';
 import { useNotifications } from './hooks/useNotifications';
-import Sidebar from './components/Sidebar';
-import { JobActionsProvider } from './context/JobActionsContext';
+import { STORAGE_KEYS } from './constants/storage';
+import { getClientId } from './utils/id';
+import { JobMode } from './types';
+
+const getSavedMode = () => (sessionStorage.getItem(STORAGE_KEYS.MODE) as JobMode | null) ?? 'video';
 
 export default function App() {
-	const [mode, setMode] = useState<JobMode>('video');
+	const [clientId] = useState(getClientId);
+	const [mode, setMode] = useState(getSavedMode);
+	const { isDarkTheme, toggleTheme } = useTheme();
+	const { isRPi, encodingMode, setEncodingMode } = useEncodingMode();
 	const { requestPermission } = useNotifications();
+	const { jobs, addJobs, updateJob, updateUploadingJob, removeJob, moveToTop, syncJobs } = useJobs();
+	const { enqueueUploads, cancelUpload } = useUploadQueue(clientId, updateJob, updateUploadingJob);
+	useSocket(clientId, { syncJobs, updateJob, moveToTop });
 
-	React.useEffect(() => {
+	const { handleFilesSelected, onCancel, onDelete, onRetry, onCorrect } = useJobActions({
+		jobs,
+		addJobs,
+		updateJob,
+		removeJob,
+		enqueueUploads,
+		cancelUpload,
+	});
+
+	const jobActions = useMemo(
+		() => ({ onCancel, onDelete, onRetry, onCorrect }),
+		[onCancel, onDelete, onRetry, onCorrect],
+	);
+
+	useEffect(() => {
+		sessionStorage.setItem(STORAGE_KEYS.MODE, mode);
+	}, [mode]);
+
+	useEffect(() => {
 		requestPermission();
 	}, [requestPermission]);
 
-	const { clientId, isDarkTheme, toggleTheme, isRPi, systemInfoLoaded } = useInit();
-	const { encodingMode, setEncodingMode } = useEncodingMode(isRPi, systemInfoLoaded);
-	const { jobs, setJobs, updateJob, moveToTop } = useJobs(clientId);
-	const { addToQueue, cancelUpload, retryUpload } = useUploadQueue(clientId, updateJob);
-	useSocket(clientId, updateJob, moveToTop);
-
-	// -- Actions --
-	const {
-		handleFilesSelected,
-		handleCancel,
-		handleDelete,
-		handleRetry,
-		handleTranscribe,
-		handleCorrect,
-	} = useJobActions({
-		jobs,
-		setJobs,
-		updateJob,
-		clientId,
-		cancelUpload,
-		retryUpload,
-		setMode,
-	});
-
 	return (
-		<JobActionsProvider value={{
-			onCancel: handleCancel,
-			onDelete: handleDelete,
-			onRetry: handleRetry,
-			onTranscribe: handleTranscribe,
-			onCorrect: handleCorrect,
-		}}>
+		<JobActionsProvider value={jobActions}>
 			<Header isDarkTheme={isDarkTheme} toggleTheme={toggleTheme} />
 
 			<div className='app-wrapper'>
@@ -65,9 +63,7 @@ export default function App() {
 
 				<div className='content'>
 					<UploadZone
-						onFilesSelected={(files) =>
-							handleFilesSelected(files, mode, encodingMode, addToQueue)
-						}
+						onFilesSelected={(files) => handleFilesSelected(files, mode, encodingMode)}
 						mode={mode}
 					/>
 
@@ -75,9 +71,7 @@ export default function App() {
 						<EncodingToggle
 							encodingMode={encodingMode}
 							setEncodingMode={setEncodingMode}
-							disabled={jobs.some(
-								(job) => job.status !== 'completed' && job.status !== 'error',
-							)}
+							disabled={jobs.some((job) => job.status !== 'completed' && job.status !== 'error')}
 						/>
 					)}
 
